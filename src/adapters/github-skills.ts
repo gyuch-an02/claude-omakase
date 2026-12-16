@@ -41,7 +41,13 @@ async function searchPage(page: number): Promise<Response> {
   let res = await get();
   for (let attempt = 0; attempt < RATE_RETRIES && (res.status === 429 || res.status === 403); attempt++) {
     const wait = Math.min(Math.max(rateLimitWaitMs(res), MIN_RATE_WAIT_MS), MAX_RATE_WAIT_MS);
-    console.error(`github-skills: page ${page} rate-limited (HTTP ${res.status}); retrying in ${Math.round(wait / 1000)}s`);
+    // Which limit it is decides the fix: a secondary limit ignores the 10/min window.
+    const h = (name: string) => res.headers.get(name) ?? "-";
+    const body = (await res.clone().text().catch(() => "")).replace(/\s+/g, " ").slice(0, 200);
+    console.error(
+      `github-skills: page ${page} rate-limited (HTTP ${res.status}); retrying in ${Math.round(wait / 1000)}s` +
+        ` [resource=${h("x-ratelimit-resource")} remaining=${h("x-ratelimit-remaining")} retry-after=${h("retry-after")}] ${body}`
+    );
     await sleep(wait);
     res = await get();
   }
