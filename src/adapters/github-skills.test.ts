@@ -1,7 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { fetch as fetchGithubSkills, normalizeGithubSkills } from "./github-skills.js";
+import { fetch as fetchGithubSkills, normalizeGithubSkills, rateWaitMs } from "./github-skills.js";
+
+test("rateWaitMs: waits out the server's retry-after in full, within bounds", () => {
+  const res = (retryAfter: string) => new Response("", { status: 429, headers: { "retry-after": retryAfter } });
+  assert.equal(rateWaitMs(res("190")), 195_000);
+  assert.equal(rateWaitMs(res("1")), 30_000);
+  assert.equal(rateWaitMs(res("9999")), 300_000);
+});
 
 test("normalizeGithubSkills: creates an installable entry", () => {
   const entry = normalizeGithubSkills({

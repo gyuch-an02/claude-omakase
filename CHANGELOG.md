@@ -9,6 +9,9 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Fixed
+- **The daily catalog refresh waits out GitHub's code-search penalty instead of giving up inside it.** In Actions a limiter rejects `github-skills` pages with "try again in 190s" while the 10/min quota is untouched. The adapter capped each wait at 70 s, so three retries all fell inside one penalty and the adapter contributed nothing on 4 of the last 9 scheduled runs. It now waits the stated time plus a margin (up to 5 min per wait, 25 min per build) and logs which limit answered.
+
 ## [0.9.7] — 2026-12-16
 
 ### Fixed
