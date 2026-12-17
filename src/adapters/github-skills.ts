@@ -16,16 +16,27 @@ const SEARCH_QUERY = "filename%3ASKILL.md+in%3Apath";
 const PER_PAGE = 100; // GitHub code-search max page size
 const MAX_PAGES = 10; // bound: up to 1000 results per build (GitHub caps total at 1000)
 
-// Code search allows 10 requests/minute. Pace pages under that, and on a
-// 403/429 wait for the window to reset once before giving up — the daily CI run
-// was dying on page 1 with a bare 429 and contributing nothing.
+// Code search allows 10 requests/minute, but in Actions a second limiter rejects
+// requests while that quota is untouched (remaining=10), even the first request
+// of a job, and its retry-after moves both ways between attempts (2026-12-16:
+// 35s, 1.7s, 43s). It looks shared with other callers, so a fixed number of
+// retries is a coin toss: keep trying until the time budget is spent instead.
+// After a page that succeeds the wait is about 190s, so allow long waits.
 const PAGE_INTERVAL_MS = 6500;
-const MAX_RATE_WAIT_MS = 70_000;
+const MAX_RATE_WAIT_MS = 300_000;
+// Total time one build may spend waiting on rate limits. A full 10 pages rarely
+// fits; pages not reached keep their previous entries (build-catalog retention).
+const RATE_BUDGET_MS = 25 * 60_000;
+let rateWaitedMs = 0;
 // A secondary-limit 429 can say "retry-after: 1" while the window stays shut for
 // much longer (the 2026-12-07 run retried after 1s and lost the whole adapter).
 const MIN_RATE_WAIT_MS = 30_000;
-const RATE_RETRIES = 3;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// The server's wait plus a margin, clamped to [MIN_RATE_WAIT_MS, MAX_RATE_WAIT_MS].
+export function rateWaitMs(res: Response): number {
+  return Math.min(Math.max(rateLimitWaitMs(res) + 5000, MIN_RATE_WAIT_MS), MAX_RATE_WAIT_MS);
+}
 
 function rateLimitWaitMs(res: Response): number {
   const retryAfter = Number(res.headers.get("retry-after"));
@@ -39,9 +50,20 @@ async function searchPage(page: number): Promise<Response> {
   const get = () =>
     globalThis.fetch(searchUrl(page), { signal: AbortSignal.timeout(20_000), headers: buildHeaders() });
   let res = await get();
-  for (let attempt = 0; attempt < RATE_RETRIES && (res.status === 429 || res.status === 403); attempt++) {
-    const wait = Math.min(Math.max(rateLimitWaitMs(res), MIN_RATE_WAIT_MS), MAX_RATE_WAIT_MS);
-    console.error(`github-skills: page ${page} rate-limited (HTTP ${res.status}); retrying in ${Math.round(wait / 1000)}s`);
+  // A 403 with no rate-limit signal is an auth failure: waiting will not fix it.
+  const limited = (r: Response) =>
+    r.status === 429 ||
+    (r.status === 403 && (r.headers.has("retry-after") || r.headers.get("x-ratelimit-remaining") === "0"));
+  while (limited(res)) {
+    const wait = rateWaitMs(res);
+    if (rateWaitedMs + wait > RATE_BUDGET_MS) break;
+    rateWaitedMs += wait;
+    const h = (name: string) => res.headers.get(name) ?? "-";
+    const body = (await res.clone().text().catch(() => "")).replace(/\s+/g, " ").slice(0, 200);
+    console.error(
+      `github-skills: page ${page} rate-limited (HTTP ${res.status}); retrying in ${Math.round(wait / 1000)}s` +
+        ` [resource=${h("x-ratelimit-resource")} remaining=${h("x-ratelimit-remaining")} retry-after=${h("retry-after")}] ${body}`
+    );
     await sleep(wait);
     res = await get();
   }
@@ -80,6 +102,7 @@ interface GithubSkillsSkill {
 
 export async function fetch(): Promise<Entry[]> {
   if (!process.env["GITHUB_TOKEN"]) return [];
+  rateWaitedMs = 0;
 
   const entries: Entry[] = [];
   const seen = new Set<string>();
