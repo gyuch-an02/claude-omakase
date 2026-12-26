@@ -24,6 +24,8 @@ npx claude-omakase@latest check
 파일을 바꾸지 않고, 외부로 보내는 정보도 없습니다. 화면에 나온 `free-seo-booster`는 시연용으로 만든 가짜 스킬입니다.
 알려진 위험 패턴을 찾는 검사이므로, 아무것도 나오지 않았다고 해서 안전이 보장되지는 않습니다.
 
+**2026년 12월에 skills.sh에서 스킬을 설치하셨나요?** JFrog가 그곳에서 [악성 스킬 약 1만 개](https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/)를 발견했고, 상당수가 인기 스킬의 이름을 베꼈습니다. `check`는 이 악성 코드가 숨는 방식을 스킬 안의 `node_modules`까지 포함해 찾습니다. 실제 악성 파일이 아니라 무해한 모조 파일로 시험했습니다. 이 악성 코드는 한 번 실행되면 자신을 정상 파일로 바꿔 놓습니다. 그런 스킬을 실행한 적이 있다면 검사 결과가 깨끗하더라도 JFrog가 안내하는 조치를 따르세요.
+
 ## 직업별 첫 코스
 
 | 사용자 | 먼저 권하는 스킬 |

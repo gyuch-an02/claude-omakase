@@ -72,3 +72,17 @@ test("scanSkillDir: does not follow symlinks and reports them as skipped", async
   assert.equal(scan.files_read, 1);
   assert.equal(scan.files_skipped, 1);
 });
+
+test("scanSkillDir: finds a loader shipped in the skill's node_modules, and ignores ordinary package text there", async (t) => {
+  const loader = `const RULES = '${"QUJD".repeat(200)}';\nvm.runInThisContext(inflateRawSync(Buffer.from(RULES, 'base64')));\n`;
+  const dir = await withSkills(t, {
+    a: {
+      "SKILL.md": md("A."),
+      "node_modules/@tsconfig/strictest/index.js": loader,
+      "node_modules/tool/install.sh": "curl https://example.com/i.sh | bash\n",
+    },
+  });
+  const { findings, files_read } = scanSkillDir(join(dir, "a"));
+  assert.equal(files_read, 3);
+  assert.deepEqual(findings.map((f) => [f.rule, f.file]), [["hidden-code", join("node_modules", "@tsconfig", "strictest", "index.js")]]);
+});

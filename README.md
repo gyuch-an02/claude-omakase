@@ -42,7 +42,14 @@ thing to do next. It changes nothing and sends nothing. (The `free-seo-booster` 
 the recording is a fake we planted.)
 
 The scan looks for known patterns such as credentials sent over the network, reverse
-shells, `rm -rf ~` and remote code piped to a shell. A clean result does not prove a skill is safe.
+shells, `rm -rf ~`, remote code piped to a shell, and code hidden in a long encoded string.
+A clean result does not prove a skill is safe.
+
+**Installed something from skills.sh in December 2026?** JFrog found
+[about 10,000 malicious skills](https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/)
+there, many copying popular names. `check` looks for the way that loader hides, including inside a skill's
+own `node_modules`. We tested it on a harmless imitation, never on the real files. The loader replaces itself
+with a clean copy after it runs, so if you ran such a skill, follow JFrog's cleanup steps even when `check` finds nothing.
 
 ## What the chef serves
 
