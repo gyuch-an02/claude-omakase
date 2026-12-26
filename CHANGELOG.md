@@ -9,7 +9,12 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Added
+- **`find_skill` accepts `alt_queries`.** Up to five rephrasings of the same request, searched only when the main query matches the catalog poorly. On 287 eval questions sent as the user's own sentence, a fitting skill reached the top 15 in 94.4% of cases, up from 88.2%. With keywords written by Claude the difference is within noise (94.4% to 94.8%).
+- **A release PR must carry a fresh catalog snapshot.** CI compares `catalog.json` with the published catalog (`scripts/check-snapshot.mjs`).
+
 ### Fixed
+- **A broken search-term enrichment run now turns the catalog refresh red** after publishing what did work.
 - **The daily catalog refresh keeps retrying GitHub code search for up to 25 minutes instead of three times.** In Actions a limiter rejects `github-skills` requests while the 10/min quota is untouched, sometimes on the first request of a job, and three retries capped at 70 s each left the adapter with nothing on 4 of the last 9 scheduled runs. The adapter now waits the stated `retry-after` (up to 5 min) and retries until a 25-minute budget is spent, and logs which limit answered. A 403 with no rate-limit header is no longer retried.
 
 ## [0.9.7] — 2026-12-16

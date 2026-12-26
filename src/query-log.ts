@@ -46,6 +46,10 @@ export type QueryLogEvent =
   | {
       type: "find_skill";
       query: string;
+      /** The alternative queries the call carried (find_skill's alt_queries, cleaned). */
+      alt_queries?: readonly string[];
+      /** Whether they were searched: only when the main query alone matched poorly. */
+      alt_used?: boolean;
       limit: number;
       results: readonly LoggedResult[];
     }
@@ -102,6 +106,9 @@ function toRecord(event: QueryLogEvent): Record<string, unknown> {
     ...base,
     type: event.type,
     query: event.query.slice(0, MAX_QUERY_CHARS),
+    ...(event.type === "find_skill" && event.alt_queries && event.alt_queries.length > 0
+      ? { alt_queries: event.alt_queries.map((q) => q.slice(0, MAX_QUERY_CHARS)), alt_used: event.alt_used === true }
+      : {}),
     ...(event.type === "recommend_skills" ? { query_source: event.query_source } : {}),
     limit: event.limit,
     result_count: event.results.length,

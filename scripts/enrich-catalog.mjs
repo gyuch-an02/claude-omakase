@@ -30,7 +30,7 @@
 //   BASE_URL + MODEL (+ AUTH_TOKEN)      generic names, so a shared lab .env drops in
 
 import { readFile, writeFile } from "node:fs/promises";
-import { readFileSync, existsSync } from "node:fs";
+import { appendFileSync, readFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Anthropic from "@anthropic-ai/sdk";
@@ -201,6 +201,23 @@ export function selectEntriesToEnrich(entries, { force = false, ids = [], limit 
   return { todo, slice, missingIds };
 }
 
+/**
+ * What a run means for the catalog and for the workflow that ran it.
+ * - `remaining`: entries that still have no search_terms after this run (the
+ *   backlog the next daily run inherits — a --limit leaves the tail for later).
+ * - `broken`: half or more of the attempted calls produced nothing. A few
+ *   stragglers (a refusal, a timeout) are normal and retried tomorrow; a
+ *   majority means the key, the quota or the request shape is wrong, and the
+ *   run must not pass for a healthy one. The entries that DID succeed are still
+ *   written — `broken` only decides the exit code.
+ */
+export function enrichOutcome({ attempted, ok, failed, needed }) {
+  return {
+    remaining: Math.max(0, needed - ok),
+    broken: attempted > 0 && failed * 2 >= attempted,
+  };
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const force = args.includes("--force");
@@ -274,15 +291,29 @@ async function main() {
   process.stderr.write("\n");
   console.log(`\n  ✅ enriched: ${ok}\n  ❌ failed/empty: ${failed}`);
 
+  const { remaining, broken } = enrichOutcome({ attempted: slice.length, ok, failed, needed: todo.length });
+  console.log(`  ⏳ still without search_terms: ${remaining}`);
+  // Step outputs for catalog-refresh.yml. No-op outside GitHub Actions.
+  if (process.env.GITHUB_OUTPUT) {
+    appendFileSync(process.env.GITHUB_OUTPUT, `enriched=${ok}\nfailed=${failed}\nremaining=${remaining}\n`);
+  }
+
   if (dryRun) {
     console.log("\n--dry-run: catalog.json not modified.");
-    return;
-  }
-  if (ok > 0) {
+  } else if (ok > 0) {
     await writeFile(catalogPath, JSON.stringify(catalog, null, 2) + "\n");
     console.log(`\nWrote search_terms for ${ok} entries to ${catalogPath}`);
   } else {
     console.log("\nNo entries enriched — catalog.json unchanged.");
+  }
+  // LOUD failure, AFTER keeping what worked: this used to exit 0 with every
+  // call failing, so a dead key looked exactly like "nothing new to enrich".
+  if (broken) {
+    console.error(
+      `\nenrich-catalog: ${failed} of ${slice.length} calls produced no terms — ` +
+        `check the key, the quota and the request (see the "failed <id>" lines above).`
+    );
+    process.exitCode = 1;
   }
 }
 

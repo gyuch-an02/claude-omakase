@@ -72,6 +72,9 @@ refreshes a subset (the others keep their published entries);
 hooks and the input of the contract test in CI. `publish.yml` bundles the
 published catalog into the npm package at release time; refresh main's copy in a
 release PR with `git fetch origin catalog && git show FETCH_HEAD:catalog.json > catalog.json`.
+CI enforces it: a PR that bumps `package.json`'s version fails unless the
+snapshot is at most 3 days behind the published catalog and lacks no more
+`search_terms` than it (`scripts/check-snapshot.mjs`).
 
 Secrets: `CLAUDE_OMAKASE_SKILLSMP_TOKEN` (optional; without it skillsmp runs on
 the anonymous quota) and `ANTHROPIC_API_KEY` (optional; without it new entries

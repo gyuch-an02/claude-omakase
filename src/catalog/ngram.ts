@@ -164,6 +164,25 @@ export function ngramRank(
 }
 
 /**
+ * How well the best entry matches the query, as a share (0 … 1) of the score an entry would get
+ * that held EVERY term of the query at a saturated frequency (BM25's ceiling for this query).
+ * Length-free: a long sentence and three keywords are measured against their own ceiling.
+ * 0 when the query has no searchable term or nothing matches.
+ */
+export function bestMatchShare(index: NgramIndex, query: string, { skip }: { skip?: (entry: Entry) => boolean } = {}): number {
+  const best = ngramRank(index, query, { limit: 1, ...(skip ? { skip } : {}) })[0];
+  if (!best) return 0;
+  let ceiling = 0;
+  for (const f of new Set(features(query, { isQuery: true }))) {
+    const p = index.postings.get(f);
+    if (!p) continue;
+    const n = p.length / 2;
+    ceiling += Math.log(1 + (index.N - n + 0.5) / (n + 0.5)) * (index.params.K1 + 1);
+  }
+  return ceiling > 0 ? best.score / ceiling : 0;
+}
+
+/**
  * Which query features an entry matched, grouped by field, for `match_reasons`
  * (recommend_skills tells Claude to use them to explain WHY a pick fits). Only
  * called for the few entries that are actually returned.

@@ -7,6 +7,7 @@ import {
   loadDotEnv,
   pickProvider,
   selectEntriesToEnrich,
+  enrichOutcome,
 } from "./enrich-catalog.mjs";
 
 test("chatUrl: normalizes bare host, /v1 base, and full URL", () => {
@@ -90,4 +91,38 @@ test("selectEntriesToEnrich: --ids targets specific entries even when already en
 
   const defaultMode = selectEntriesToEnrich(entries, {});
   assert.deepEqual(defaultMode.slice.map((e) => e.id), ["c"]);
+});
+
+test("selectEntriesToEnrich: an empty search_terms array counts as unenriched; --limit leaves the tail in todo", () => {
+  const entries = [
+    { id: "a", search_terms: [] },
+    { id: "b" },
+    { id: "c", search_terms: ["ok"] },
+    { id: "d", installs: 9 },
+  ];
+  const { todo, slice } = selectEntriesToEnrich(entries, { limit: 2 });
+  // Most-installed first, then catalog order — the same queue every day, so a
+  // backlog larger than the limit drains from the front over consecutive runs.
+  assert.deepEqual(todo.map((e) => e.id), ["d", "a", "b"]);
+  assert.deepEqual(slice.map((e) => e.id), ["d", "a"]);
+});
+
+test("enrichOutcome: reports the backlog a --limit leaves behind", () => {
+  // 2,197 entries need terms, the daily cap takes 1,000, all succeed.
+  assert.deepEqual(enrichOutcome({ attempted: 1000, ok: 1000, failed: 0, needed: 2197 }), {
+    remaining: 1197,
+    broken: false,
+  });
+  // Nothing to do is a healthy run.
+  assert.deepEqual(enrichOutcome({ attempted: 0, ok: 0, failed: 0, needed: 0 }), { remaining: 0, broken: false });
+});
+
+test("enrichOutcome: a few failed calls are retried tomorrow, a majority is a broken run", () => {
+  assert.equal(enrichOutcome({ attempted: 1000, ok: 990, failed: 10, needed: 1000 }).broken, false);
+  assert.equal(enrichOutcome({ attempted: 1000, ok: 500, failed: 500, needed: 1000 }).broken, true);
+  // A dead key: every call fails, nothing is enriched, the whole queue remains.
+  assert.deepEqual(enrichOutcome({ attempted: 1000, ok: 0, failed: 1000, needed: 1850 }), {
+    remaining: 1850,
+    broken: true,
+  });
 });

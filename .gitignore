@@ -21,4 +21,8 @@ docs/*
 !docs/adr/*.md
 .agents/
 demo.sh
-evals/results/
+evals/results/*
+!evals/results/v2/
+
+# eval v2: raw model-call cache (may hold private prompt text) — never committed
+evals/v2/.cache/

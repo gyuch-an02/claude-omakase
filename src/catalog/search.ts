@@ -22,8 +22,12 @@
 // The proactive hook (hooks/retrieval.mjs) deliberately keeps its own strict
 // word-level gate: silence is the default there, and n-gram recall would make it
 // speak more. See evals/judges/DESIGN.md §1-3.
+//
+// `searchMany` is the fallback for a main query that matches the catalog poorly: only
+// then is the same search run over the other phrasings of the request (find_skill's
+// `alt_queries`) and the result lists merged by rank.
 
-import { explainMatch, getNgramIndex, ngramRank, type NgramIndex } from "./ngram.js";
+import { bestMatchShare, explainMatch, getNgramIndex, ngramRank, type NgramIndex } from "./ngram.js";
 import type { Entry } from "../types.js";
 
 export interface SearchResult {
@@ -91,4 +95,96 @@ export function search(
   const top = scored.slice(0, limit);
   for (const r of top) r.reasons.push(...explainMatch(r.entry, query));
   return top;
+}
+
+/** Alternative queries used per call; more than this are ignored. */
+export const MAX_ALT_QUERIES = 5;
+// Each query is read this deep before the lists are merged, and a result's merged
+// score is the sum over lists of 1 / (FUSION_K + rank). Both values are the ones the
+// recall study measured (evals/results/v2/recall/REPORT.md §4-5, prototype C2).
+const FUSION_DEPTH = 30;
+const FUSION_K = 60;
+
+/** The alternatives a call carries: trimmed, blanks and repeats (of the main query too) dropped, first five. */
+export function cleanAltQueries(query: string, altQueries: readonly string[] = []): string[] {
+  const seen = new Set([query.trim().toLowerCase()]);
+  const out: string[] = [];
+  for (const raw of altQueries) {
+    const q = String(raw ?? "").trim();
+    const key = q.toLowerCase();
+    if (q.length === 0 || seen.has(key)) continue;
+    seen.add(key);
+    out.push(q);
+    if (out.length === MAX_ALT_QUERIES) break;
+  }
+  return out;
+}
+
+/**
+ * A main query is WEAK when its best result reaches less than this share of the score a perfect
+ * match of the query would get (`bestMatchShare`); an empty result is share 0. Chosen offline
+ * from three kinds of rule (fewer results than the limit, an absolute top score, this share) on
+ * one half of the eval requests and checked on the other half
+ * (evals/results/v2/c2-conditional/REPORT.md §2). Merging on EVERY call (what C2 did) made a
+ * reader recommend more often on requests that want no skill; a strong main query needs no help.
+ */
+export const WEAK_SHARE = 0.25;
+
+/** True when the main query alone finds little: nothing, or only entries that match a small part of it. */
+export function isWeakQuery(entries: Entry[], query: string, opts: SearchOptions = {}): boolean {
+  const exact = query.trim().toLowerCase();
+  if (exact.length === 0) return true;
+  // An exact id lookup is as strong as a query gets.
+  if (entries.some((e) => e.id.toLowerCase() === exact && !opts.exclude?.(e))) return false;
+  const index = opts.index ?? getNgramIndex(entries);
+  return bestMatchShare(index, query, opts.exclude ? { skip: opts.exclude } : {}) < WEAK_SHARE;
+}
+
+export interface SearchManyOptions extends SearchOptions {
+  /** Merge the alternatives even when the main query is strong (the unconditional C2 behaviour; experiments only). */
+  always?: boolean;
+}
+
+/** The alternatives `searchMany` will merge in for this call: none unless the main query is weak. */
+export function alternativesUsed(entries: Entry[], query: string, altQueries: readonly string[] = [], opts: SearchManyOptions = {}): string[] {
+  const alts = cleanAltQueries(query, altQueries);
+  if (alts.length === 0) return alts;
+  return opts.always || isWeakQuery(entries, query, opts) ? alts : [];
+}
+
+/**
+ * `search`, with alternative phrasings of the same request as a FALLBACK. When the main query is
+ * strong (`isWeakQuery` is false) the alternatives are not searched and this IS
+ * `search(entries, query, limit, opts)`; the same holds with no usable alternative.
+ *
+ * When the main query is weak, every phrasing is searched and the lists are merged by reciprocal
+ * rank fusion: an entry scores 1 / (60 + rank) in every list that returns it, so one phrasing
+ * reaching the right skill is enough to list it and agreement between phrasings moves it up.
+ * Ties keep the order of first appearance (main query first). The returned `score` is then the
+ * merged score (not a BM25 score); `reasons` come from the first list that held the entry.
+ */
+export function searchMany(
+  entries: Entry[],
+  query: string,
+  altQueries: readonly string[] = [],
+  limit = 5,
+  opts: SearchManyOptions = {}
+): SearchResult[] {
+  const alts = alternativesUsed(entries, query, altQueries, opts);
+  if (alts.length === 0) return search(entries, query, limit, opts);
+
+  const depth = Math.max(FUSION_DEPTH, limit);
+  const fused = new Map<string, SearchResult>();
+  for (const q of [query, ...alts]) {
+    search(entries, q, depth, opts).forEach((r, rank) => {
+      const share = 1 / (FUSION_K + rank + 1);
+      const have = fused.get(r.entry.id);
+      if (have) have.score += share;
+      else fused.set(r.entry.id, { entry: r.entry, score: share, reasons: r.reasons });
+    });
+  }
+  // Only reachable with `always`: an exact id is never a weak query. It still comes first.
+  const exactId = query.trim().toLowerCase();
+  const isExact = (r: SearchResult): number => (r.entry.id.toLowerCase() === exactId ? 1 : 0);
+  return [...fused.values()].sort((a, b) => isExact(b) - isExact(a) || b.score - a.score).slice(0, limit);
 }
