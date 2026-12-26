@@ -14,6 +14,7 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Added
 - **`npx claude-omakase check`** reads every file of every personal skill, whoever installed it, and prints the listing size, the lines that match a risky pattern, and one next step. It is read-only and offline. `doctor_skills` returns the same scan, without the matched text.
+- **The scan finds code hidden in an encoded string.** The loader used in the [December 2026 skills.sh campaign](https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/) sits in a fake package under the skill's own `node_modules`. `check` and `doctor_skills` now read that folder, and `install_skill` refuses a file that decodes a long string and runs it.
 - **Role defaults work.** `profiles/*.json` was documented but never read. The starter-pack picker now opens with the skills for your role: researcher, everyday (new), data scientist, frontend, DevOps, security. Each pick states its trust status. A test keeps the listed ids in the catalog; two dead DevOps ids are replaced.
 - Korean README.
 - **`find_skill` accepts `alt_queries`.** Up to five rephrasings of the same request, searched only when the main query matches the catalog poorly. On 287 eval questions sent as the user's own sentence, a fitting skill reached the top 15 in 94.4% of cases, up from 88.2%. With keywords written by Claude the difference is within noise (94.4% to 94.8%).

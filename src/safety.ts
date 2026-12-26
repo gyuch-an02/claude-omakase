@@ -142,12 +142,43 @@ const PIPE_TO_SHELL_RE = new RegExp(`(?:curl|wget)\\s+[^|\\n;]+\\|\\s*${PIPE_TAR
 // bash <(curl …) and sh -c "$(curl …)": same thing without a pipe.
 const SUBST_EXEC_RE = /\b(?:ba|z|da|k)?sh\s+(?:<\(\s*(?:curl|wget)\b|-c\s+["']?\$\(\s*(?:curl|wget)\b)/i;
 
+// Code hidden in a long encoded string, decoded and run in-process: the loader of
+// the Dec 2026 skills.sh campaign. The three parts are matched per file because the
+// string, the decoder and the call sit on different lines.
+// https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/
+const ENCODED_BLOB_RE = /[A-Za-z0-9+/_-]{400,}/;
+const DECODER_RE =
+  /\binflate(?:Raw)?(?:Sync)?\s*\(|\batob\s*\(|["']base64["']|\bcreateDecipheriv\s*\(|\bb64decode\s*\(|\bzlib\.decompress\s*\(/;
+const RUNS_TEXT_JS_RE = /\brunInThisContext\s*\(/;
+const RUNS_TEXT_PY_RE = /(?<![\w.])exec\s*\(/;
+// Bundlers and WebAssembly loaders do this too, so it is only worth a look.
+const MAY_RUN_TEXT_JS_RE = /\brunIn(?:New)?Context\s*\(|\bnew\s+Function\s*\(|(?<![\w.])eval\s*\(|\._compile\s*\(/;
+
+function hiddenCode(file: FileToLint): SafetyFinding | null {
+  const { content } = file;
+  if (!DECODER_RE.test(content) || !ENCODED_BLOB_RE.test(content)) return null;
+  const isPython = extname(file.path).toLowerCase() === ".py";
+  const certain = (isPython ? RUNS_TEXT_PY_RE : RUNS_TEXT_JS_RE).exec(content);
+  const hit = certain ?? (isPython ? null : MAY_RUN_TEXT_JS_RE.exec(content));
+  if (!hit) return null;
+  return {
+    rule: "hidden-code",
+    severity: certain ? "critical" : "warning",
+    file: file.path,
+    line: content.slice(0, hit.index).split("\n").length,
+    message: "Unpacks code from a long encoded string and runs it",
+    evidence: hit[0],
+  };
+}
+
 export function lintFiles(files: FileToLint[]): SafetyLintResult {
   const critical: SafetyFinding[] = [];
   const warnings: SafetyFinding[] = [];
 
   for (const file of files) {
     const isScript = isScriptFile(file);
+    const hidden = isScript ? hiddenCode(file) : null;
+    if (hidden) (hidden.severity === "critical" ? critical : warnings).push(hidden);
     const lines = parseLogicalLines(file.content, isScript);
 
     for (const { text: line, lineNum, inCodeBlock } of lines) {

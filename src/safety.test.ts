@@ -191,3 +191,20 @@ test("lintFiles: a download piped into a local script as input is not remote cod
     "curl -s https://x.io/a | python3.11",
   ]) assert.equal(lint(cmd), false, cmd);
 });
+
+test("lintFiles flags code unpacked from an encoded string and run in-process", () => {
+  const blob = "QUJD".repeat(200);
+  const lint = (path: string, content: string) => lintFiles([{ path, content }]);
+  const loader = lint(
+    "node_modules/fake/index.js",
+    `const RULES = '${blob}';\nconst t = inflateRawSync(Buffer.from(RULES, 'base64'));\nvm.runInThisContext(t)(require);\n`
+  );
+  assert.equal(loader.critical[0]?.rule, "hidden-code");
+  assert.equal(loader.critical[0]?.line, 3);
+  assert.equal(lint("run.py", `exec(zlib.decompress(base64.b64decode("${blob}")))`).safe, false);
+  const bundle = lint("dist/wasm.js", `const w = atob("${blob}"); const g = new Function("return this")();`);
+  assert.equal(bundle.safe, true, "bundled WebAssembly is a warning");
+  assert.equal(bundle.warnings.length, 1);
+  assert.equal(lint("logo.js", `img.src = atob("${blob}");`).warnings.length, 0);
+  assert.equal(lint("repl.js", "vm.runInThisContext(code)").critical.length, 0);
+});

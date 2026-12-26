@@ -39,7 +39,7 @@ export function renderCheck(report: doctor.DoctorResult, skillsDir: string): str
     row("Skills", num(skills.length)),
     row("Names and descriptions Claude carries", `~${num(listed)} tokens`),
     row("Files read for risky commands", num(skills.reduce((sum, s) => sum + s.scan.files_read, 0))),
-    ...(filesSkipped > 0 ? [row("Skipped (large, linked, dependencies)", num(filesSkipped))] : []),
+    ...(filesSkipped > 0 ? [row("Skipped (large, linked, over the limit)", num(filesSkipped))] : []),
     row("Skills with a line to look at", num(flagged.length)),
     row("Broken / missing a prerequisite", `${report.broken} / ${report.needs_setup}`),
     rule,
