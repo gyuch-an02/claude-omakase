@@ -5,9 +5,9 @@
 </p>
 
 <p align="center">
-  A Claude skill that <strong>curates your other skills</strong>.<br/>
-  It notices when you repeat a task by hand, offers the one skill that fits,<br/>
-  installs it once you approve, and offers to remove the skills you stop using.
+  A Claude skill that <strong>picks your other skills</strong>.<br/>
+  Tell it what you do. It serves one skill at a time from a daily catalog of 6,000+,<br/>
+  installs after your yes, and checks the skills you already have.
 </p>
 
 <p align="center">
@@ -22,14 +22,40 @@
   <a href="#install"><b>Install</b></a> ·
   <a href="#how-it-works"><b>How it works</b></a> ·
   <a href="#manage-your-skills"><b>Manage your skills</b></a> ·
-  <a href="docs/TRUST.md"><b>Trust</b></a>
+  <a href="docs/TRUST.md"><b>Trust</b></a> ·
+  <a href="README.ko.md"><b>한국어</b></a>
 </p>
 
-<!-- DEMO — uncomment once assets/demo.gif is recorded (kit: docs/demo/)
+## Try it before you install anything
+
+```bash
+npx claude-omakase@latest check
+```
+
 <p align="center">
-  <img src="assets/demo.gif" alt="Claude notices a repeated task and offers the matching skill — the user just says yes." width="720">
+  <img src="assets/check.gif" alt="npx claude-omakase check prints a bill: 12 skills, about 1,705 tokens of descriptions, 284 files read, and one script that sends AWS credentials to a web address." width="760">
 </p>
--->
+
+It reads every file of every skill in your personal skills folder, whoever installed it,
+and prints the bill: what the descriptions cost, which lines you should look at, and one
+thing to do next. It changes nothing and sends nothing. (The `free-seo-booster` skill in
+the recording is a fake we planted.)
+
+The scan looks for known patterns such as credentials sent over the network, reverse
+shells, `rm -rf ~` and remote code piped to a shell. A clean result does not prove a skill is safe.
+
+## What the chef serves
+
+Tell Claude what you do and the first course changes:
+
+| You | First on the counter |
+|---|---|
+| **Researcher** | `paper-lookup` searches PubMed, arXiv, OpenAlex and 15 more · `academic-paper-review` reviews a paper like a referee · `jupyter-notebook` |
+| **Office, school, everyday** | Word, Excel and PowerPoint skills from Anthropic · `humanizer` edits drafts that sound like AI |
+| **Developer** | `quick-review` for diffs · `playwright` for browser tests (frontend) · Azure diagnostics (DevOps) · security hardening |
+
+Every pick shows whether it is human-verified, from an official source, or community-made
+before you choose. Roles live in [`profiles/`](profiles/); adding yours is one JSON file.
 
 <!-- ──────────────────────────────────────────────────────────────── -->
 
@@ -62,12 +88,12 @@ Every step asks first. Nothing is installed or removed without your yes.
 ### Paste this into Claude Code
 
 ```text
-Install the claude-omakase plugin. Run exactly these two commands, nothing else:
+Install the omakase plugin. Run exactly these two commands, nothing else:
   claude plugin marketplace add gyuch-an02/claude-omakase
-  claude plugin install claude-omakase@omakase
+  claude plugin install omakase@omakase
 Show me each command before you run it. If the `claude` CLI isn't available,
 tell me to type /plugin marketplace add gyuch-an02/claude-omakase and then
-/plugin install claude-omakase@omakase myself. When done, tell me it activates
+/plugin install omakase@omakase myself. When done, tell me it activates
 in my next session.
 ```
 
@@ -79,8 +105,16 @@ One command installs everything — the MCP server, the omakase-chef skill, and 
 
 ```
 /plugin marketplace add gyuch-an02/claude-omakase
-/plugin install claude-omakase@omakase
+/plugin install omakase@omakase
 ```
+
+On Claude Code 2.1.275 or later one line does both:
+
+```
+/plugin install omakase --marketplace gyuch-an02/claude-omakase
+```
+
+Installed before 0.10.0? The plugin was called `claude-omakase` then. Claude Code moves you to the new name when the marketplace updates; if it reports the plugin as missing, run `/plugin install omakase@omakase` once.
 
 Restart Claude Code and ask “Run Omakase’s `doctor_skills` tool.” A health report confirms the MCP server is connected, even when it lists zero skills. To check hook registration, open `/hooks` and look for Omakase under `SessionStart`, `PostToolUse`, and `UserPromptSubmit`.
 
@@ -108,6 +142,8 @@ The manual path copies the hooks but **does not register them** — opt in by pa
 | Interactive checkbox/choice picker (`elicitation`) | Yes (host-dependent) | Yes (host-dependent) | Falls back loudly to text checklist/choices when unsupported |
 | Deterministic CLI hooks (`SessionStart`, `PostToolUse`, `UserPromptSubmit`) | Auto-registered | Opt-in (`settings.json`) | Not supported by host — uses MCP `instructions` + Prompts (`omakase_session_start`, `omakase_check_health`, `omakase_suggest`) |
 | Skill install destination & auto-activation | `$CLAUDE_CONFIG_DIR/skills/` (auto-loads next session) | `$CLAUDE_CONFIG_DIR/skills/` (auto-loads next session) | Writes to `$CLAUDE_CONFIG_DIR/skills/` (or `CLAUDE_OMAKASE_SKILLS_DIR`); host auto-loading depends on client |
+
+Skills land in the folder Claude Code reads. Chats on claude.ai and Cowork use the skills of your claude.ai account instead, so to use one there, upload it at [claude.ai/customize/skills](https://claude.ai/customize/skills/yours).
 
 <details>
 <summary>Manual MCP config (Claude Desktop or other hosts)</summary>
@@ -244,6 +280,8 @@ it unless you explicitly confirm. There is no backup, so Omakase won't guess.
 It also warns when a `SKILL.md` has no frontmatter `description`, since Claude
 uses that line to decide when to trigger the skill.
 
+**The bill.** `npx claude-omakase check` prints a one-page summary of every personal skill: listing size, risky lines, broken installs, and one next step. In a session, ask "are my skills safe?" and Claude runs the same scan through `doctor_skills`. For how often each skill is used, Claude Code has `/skill-doctor`.
+
 ### Terminal UI
 
 A terminal UI for the day-to-day lifecycle, no Claude session required:
@@ -290,7 +328,7 @@ The same operations are available to Claude as the `find_skill`/`install_skill`,
 | `install_skill` | Download and install a skill (the whole skill directory, not just `SKILL.md`) to `~/.claude/skills/<id>/`, after a safety lint; reports missing prerequisites with setup commands |
 | `recommend_skills` | Ranked suggestions based on your profile, context, and install state. With no context it drives **starter-pack onboarding** (full pack for a new user, missing staples for a returning one) via a real checkbox picker (MCP elicitation), or a Markdown checklist on clients without it |
 | `list_installed_skills` | List installed skills and install receipts |
-| `doctor_skills` | Health report per skill: `healthy` / `needs_setup` / `broken` / `unmanaged`, catalog presence, whether an update is available, missing prerequisites |
+| `doctor_skills` | Health report per skill: `healthy` / `needs_setup` / `broken` / `unmanaged`, catalog presence, whether an update is available, missing prerequisites, listing size, and lines that match a risky pattern |
 | `update_skill` | Re-download a skill Omakase installed from the catalog and refresh its receipt; never overwrites your own skills |
 | `uninstall_skill` | Remove a skill Omakase installed and its receipt; refuses skills it didn't install unless you confirm (`force`) |
 | `set_profile` | Save your role, languages, and tools so recommendations improve over time |

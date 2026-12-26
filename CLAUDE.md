@@ -116,7 +116,7 @@ unless that env is set — tests rely on it.
 **Plugin packaging (the repo is also a Claude Code plugin + marketplace)**
 - `.claude-plugin/plugin.json` + `.claude-plugin/marketplace.json` make the repo
   installable via `/plugin marketplace add gyuch-an02/claude-omakase` →
-  `/plugin install claude-omakase@omakase`. The plugin bundles the MCP server
+  `/plugin install omakase@omakase` (named `claude-omakase` before 0.10.0; `renames` in marketplace.json migrates users, keep it). The plugin bundles the MCP server
   (`.mcp.json`, runs `npx -y claude-omakase@latest`), the chef skill
   (`skills/omakase-chef/`, the plugin default path), and the three hooks
   auto-registered via `hooks/hooks.json`.

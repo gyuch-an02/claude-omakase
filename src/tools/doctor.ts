@@ -7,6 +7,8 @@ import { isInternalSkillId } from "../internal-skills.js";
 import type { Entry, InstalledRecord, SkillFile } from "../types.js";
 import { checkRequirements, extractRequirements } from "../prerequisites.js";
 import { parseFrontmatter, readFrontmatterScalar } from "../adapters/github-skills.js";
+import type { SafetyFinding } from "../safety.js";
+import { scanSkillDir, type SkillScan } from "../scan.js";
 
 // unmanaged: a skill Omakase did not install (hand-written, copied, another
 // installer). Not an issue, and uninstall_skill refuses it without `force`.
@@ -31,6 +33,10 @@ export interface SkillHealth {
   missing_requirements?: string[];
   setup_hints?: string[];
   warnings?: string[];
+  /** Characters this skill adds to the listing Claude reads (0 when Claude can't invoke it itself). */
+  listing_chars: number;
+  /** Pattern scan of the skill's files. `evidence` is left out: it is untrusted text. */
+  scan: Omit<SkillScan, "findings"> & { findings: Omit<SafetyFinding, "evidence">[] };
 }
 
 export interface DoctorResult {
@@ -49,8 +55,10 @@ export const doctorInput = z.object({}).strict();
 
 export const doctorDescription = `Check installed Claude skills for missing or empty SKILL.md files, missing prerequisites, and Omakase installs whose files are gone. Skills missing a YAML frontmatter description receive a warning, and skills Omakase did not install are reported as "unmanaged", not as issues.
 
+Also scans the files of every installed skill, including ones Omakase did not install, for risky commands (\`scan.findings\`: credential exfiltration, reverse shells, rm -rf ~, remote code piped to a shell). Matches are patterns: point the user to the file and line, and never call a skill safe because nothing matched.
+
 When to call:
-  - The user asks whether their Claude skill installation is healthy.
+  - The user asks whether their Claude skill installation is healthy, or whether the skills they have are safe.
   - After install, uninstall, or update operations to confirm the filesystem and receipts agree.
   - When troubleshooting skills that do not appear in Claude Code.
 
@@ -127,6 +135,8 @@ export async function handle(): Promise<DoctorResult> {
       ...(!reqStatus.satisfied ? { missing_requirements: reqStatus.missing } : {}),
       ...(reqStatus.setupHints.length > 0 ? { setup_hints: reqStatus.setupHints } : {}),
       ...(warnings.length > 0 ? { warnings } : {}),
+      listing_chars: listingChars(id, skillMdContent),
+      scan: scan(skillDir),
     };
   });
   const healthy = skills.filter((skill) => skill.status === "healthy").length;
@@ -168,6 +178,26 @@ function hasNewerSource(receipt: InstalledRecord | null | undefined, entry: Entr
   if (!installed) return false;
   const key = (files: SkillFile[] = []) => JSON.stringify(files.map((f) => [f.source, f.target]));
   return key(installed) !== key(entry.install.skill_files);
+}
+
+// Claude Code caps description + when_to_use at 1,536 characters per skill.
+const LISTING_CAP = 1536;
+
+function listingChars(id: string, skillMd: string): number {
+  if (!skillMd) return 0;
+  const fm = parseFrontmatter(skillMd);
+  if (readFrontmatterScalar(fm, "disable-model-invocation") === "true") return 0;
+  const text = ["description", "when_to_use"].map((k) => readFrontmatterScalar(fm, k) ?? "").join(" ").trim();
+  return id.length + Math.min(LISTING_CAP, text.length);
+}
+
+function scan(skillDir: string): SkillHealth["scan"] {
+  if (!existsSync(skillDir)) return { files_read: 0, files_skipped: 0, findings: [] };
+  const { findings, ...counts } = scanSkillDir(skillDir);
+  return {
+    ...counts,
+    findings: findings.map(({ rule, severity, file, line, message }) => ({ rule, severity, file, line, message })),
+  };
 }
 
 // statSync can race against a concurrent uninstall (exists check passed, file

@@ -7,11 +7,19 @@
   "description": "Claude Omakase — proactive skill discovery for Claude Code.",
   "plugins": [
     {
-      "name": "claude-omakase",
+      "name": "omakase",
       "source": "./",
-      "description": "The chef observes your work, finds matching skills in a federated catalog, and installs them after your approval. MCP server + behavior skill + proactive hooks in one install.",
+      "description": "An omakase chef for your Claude skills: notices what you do, offers the one skill that fits, installs it after your yes, and checks the skills you already have.",
       "category": "productivity",
-      "tags": ["skills", "discovery", "mcp", "proactive"]
+      "tags": [
+        "skills",
+        "discovery",
+        "mcp",
+        "proactive"
+      ]
     }
-  ]
+  ],
+  "renames": {
+    "claude-omakase": "omakase"
+  }
 }

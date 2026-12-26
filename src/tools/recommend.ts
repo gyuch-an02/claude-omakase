@@ -5,9 +5,11 @@ import * as profileLib from "../profile.js";
 import { search } from "../catalog/search.js";
 import { handle as listInstalled } from "./list-installed.js";
 import { handle as installSkill } from "./install-skill.js";
-import { renderSkillTable, renderChecklist, type RenderRow } from "../catalog/render.js";
+import { pitch, renderSkillTable, renderChecklist, type RenderRow } from "../catalog/render.js";
 import * as blocklist from "../blocklist.js";
 import type { Entry } from "../types.js";
+import { rolePicks } from "../role-picks.js";
+import { trustLabel } from "./offer.js";
 import { logQueryEvent } from "../query-log.js";
 
 export const recommendInput = z.object({
@@ -79,7 +81,12 @@ export async function handle(args: z.infer<typeof recommendInput>, server?: Serv
   // when `ask` is omitted.
   const firstTime = installedIds.size === 0;
   if (!ask && (firstTime || missingStarter.length > 0)) {
-    const candidates = orderAll(firstTime ? starterPack : missingStarter, query);
+    // Role defaults (profiles/*.json) come first: a researcher or an office worker
+    // should not open with a code-review skill.
+    const picks = rolePicks(profile)
+      .map((id) => catalog.entries.find((e) => e.id === id))
+      .filter((e): e is Entry => e !== undefined && notInstalled(e));
+    const candidates = [...new Set([...picks, ...orderAll(firstTime ? starterPack : missingStarter, query)])];
     if (candidates.length > 0) {
       return serveStarterPack({
         kind: firstTime ? "starter-pack" : "starter-pack-gap",
@@ -171,7 +178,7 @@ async function serveStarterPack(opts: {
           ? "No skills installed yet. Here's the starter pack."
           : "You have some skills, but your starter pack isn't complete yet. Here are the staples you're still missing.",
       recommendations: candidates.map(format),
-      rendered: renderChecklist(candidates.map(toRow)),
+      rendered: renderChecklist(candidates.map(toChecklistRow)),
       next_step:
         `Your MCP client does not support the interactive picker, so I can't pop a checkbox form here. ` +
         `TELL THE USER THAT EXPLICITLY first — don't present this as the normal flow. Then show the checklist ` +
@@ -183,7 +190,7 @@ async function serveStarterPack(opts: {
   // schemas only allow flat primitives, so a multi-pick is N booleans.
   const properties: Record<string, { type: "boolean"; title: string; description: string; default: boolean }> = {};
   for (const e of candidates) {
-    properties[e.id] = { type: "boolean", title: e.name, description: clip(e.description), default: false };
+    properties[e.id] = { type: "boolean", title: e.name, description: `${pitch(e.description, 100)} (${trustLabel(e)})`, default: false };
   }
 
   let result: Awaited<ReturnType<NonNullable<Server["elicitInput"]>>>;
@@ -205,7 +212,7 @@ async function serveStarterPack(opts: {
       error: (err as Error).message,
       profile_summary: profile,
       recommendations: candidates.map(format),
-      rendered: renderChecklist(candidates.map(toRow)),
+      rendered: renderChecklist(candidates.map(toChecklistRow)),
       next_step:
         `The interactive picker failed (${(err as Error).message}). TELL THE USER the picker didn't come up, ` +
         `then show the checklist above and ask which to install, calling install_skill once per pick.`,
@@ -301,11 +308,6 @@ async function serveStarterPack(opts: {
   };
 }
 
-function clip(text: string, max = 100): string {
-  const s = text.replace(/\s+/g, " ").trim();
-  return s.length <= max ? s : s.slice(0, max - 1).trimEnd() + "…";
-}
-
 function toRow(e: Entry): RenderRow {
   return {
     id: e.id,
@@ -314,6 +316,11 @@ function toRow(e: Entry): RenderRow {
     verified: e.verified,
     tags: e.tags,
   };
+}
+
+// Role picks can be community skills, so the checklist states each one's trust.
+function toChecklistRow(e: Entry): RenderRow {
+  return { ...toRow(e), trust: trustLabel(e) };
 }
 
 // Installed skill ids come from two sources: Omakase install receipts and the

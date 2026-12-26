@@ -1,6 +1,6 @@
 # profiles/
 
-Role-based recommendation defaults. When `recommend_skills` is called and the user's profile matches one of the roles here, the linked entries are surfaced first.
+Role-based recommendation defaults. When the starter-pack picker opens and the user's saved role matches one of the files here, its entries come first (`src/role-picks.ts`).
 
 This is a low-effort knob the community can extend without touching code:
 
@@ -22,7 +22,7 @@ This is a low-effort knob the community can extend without touching code:
 }
 ```
 
-`match` is a list of terms (substrings of `profile.role` or `profile.occupation`) that trigger this default set. `recommend` is a list of catalog entry ids — they're filtered to "still exists in catalog" at runtime.
+`match` is a list of terms looked up as whole words in `profile.role` and `profile.occupation` (Korean terms may carry a particle). `recommend` is a list of catalog entry ids. Ids missing from the catalog are skipped at runtime, and a test fails when one is missing from the committed snapshot.
 
 `evidence` is optional but encouraged for role defaults. Use it to justify why each match term belongs in the profile. Keep notes short: one source link plus the exact terms it supports is enough.
 

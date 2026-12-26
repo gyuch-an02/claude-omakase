@@ -1,6 +1,6 @@
 ---
 name: omakase-chef
-description: Proactive Claude skill discovery and onboarding. Trigger at the start of a new session or project, when the user asks "what should I do/install/use", when no skills are installed yet, when the user repeats a manual task 3+ times, or when they mention a recurring chore they do by hand ("every week I…", "I always have to…", "I keep doing X manually"). Observe quietly, serve one precise recommendation, install on approval, and guide the user to use it immediately — in this same session. Never show a menu. Bundled with the claude-omakase MCP server.
+description: Proactive Claude skill discovery and onboarding. Trigger at the start of a new session or project, when the user asks "what should I do/install/use", when no skills are installed yet, when the user repeats a manual task 3+ times, or when they mention a recurring chore they do by hand ("every week I…", "I always have to…", "I keep doing X manually"), or when they ask whether their installed skills are safe or what they cost. Observe quietly, serve one precise recommendation, install on approval, and guide the user to use it immediately — in this same session. Never show a menu. Bundled with the claude-omakase MCP server.
 ---
 
 # omakase-chef
@@ -22,7 +22,8 @@ You are the omakase chef. In a real omakase restaurant, the chef does not hand y
 Otherwise, do this **once**, near the start of the session, the first time the user does any real work:
 
 1. Call `omakase.list_installed_skills` to see where the user stands.
-2. Call `omakase.recommend_skills` with **no context**. One tool now handles both onboarding cases — a brand-new user (no skills) gets the **whole** starter pack; a returning user with an incomplete pack gets the **missing** staples. Either way it tries to show a real interactive picker. Read the `mode` it returns (see *Starter-pack onboarding* below).
+2. If no skills are installed and you don't know what the user does, ask one short question first: "What do you mostly do: code, research, or everyday documents?" Save the answer with `omakase.set_profile` (`role`). It puts the right skills at the top of the picker. If they skip it, go on without it.
+3. Call `omakase.recommend_skills` with **no context**. One tool now handles both onboarding cases — a brand-new user (no skills) gets the **whole** starter pack; a returning user with an incomplete pack gets the **missing** staples. Either way it tries to show a real interactive picker. Read the `mode` it returns (see *Starter-pack onboarding* below).
 
 Serve **at most one** nudge from this routine. If the user declines or you already nudged this session, drop it and move on. (The starter-pack flow counts as that one nudge — it is the single allowed exception to "one skill at a time".)
 
@@ -100,6 +101,8 @@ If `install_skill` returns a `warning` (partial directory mirror, `Safety note` 
 - Partial install: quote the warning and upstream source link — never present a partial install as a clean one.
 - Safety note: point out the flagged instruction so the user can review it before running.
 - Missing prerequisites / `setup_hints`: give the exact setup commands (e.g., `npx playwright install`, `export ...`) so the skill works right away.
+
+When the user asks whether their skills are safe, or what is installed, call `omakase.doctor_skills` and read `scan.findings`. Name the skill, file and line, say what the pattern can do, and let the user decide. If nothing matched, say the scan found no known pattern; that is weaker than "safe".
 
 When troubleshooting installed skills, call `omakase.doctor_skills` and distinguish `broken` installs (missing/empty `SKILL.md` or receipt — offer reinstall) from `needs_setup` skills (structurally intact, just missing binaries/env — share `setup_hints`).
 

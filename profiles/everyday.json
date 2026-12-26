@@ -1,0 +1,58 @@
+{
+  "role": "everyday",
+  "match": [
+    "office",
+    "manager",
+    "assistant",
+    "administrator",
+    "student",
+    "teacher",
+    "writer",
+    "marketer",
+    "marketing",
+    "sales",
+    "hr",
+    "accountant",
+    "consultant",
+    "freelancer",
+    "직장인",
+    "회사원",
+    "사무",
+    "학생",
+    "교사",
+    "선생님",
+    "작가",
+    "마케터",
+    "기획자",
+    "자영업"
+  ],
+  "recommend": [
+    "anthropics-skills-docx",
+    "anthropics-skills-xlsx",
+    "anthropics-skills-pptx",
+    "blader-humanizer-humanizer"
+  ],
+  "evidence": [
+    {
+      "match": [
+        "office",
+        "manager",
+        "assistant",
+        "administrator",
+        "student",
+        "teacher"
+      ],
+      "source": "https://github.com/anthropics/skills",
+      "note": "Anthropic's document skills cover Word, Excel and PowerPoint, the formats people outside software hand in and receive."
+    },
+    {
+      "match": [
+        "writer",
+        "marketer",
+        "marketing"
+      ],
+      "source": "https://github.com/blader/humanizer",
+      "note": "Edits AI-sounding drafts while keeping the writer's claims, names and numbers."
+    }
+  ]
+}
