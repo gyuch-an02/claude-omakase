@@ -135,7 +135,9 @@ const RM_RF_HOME_OR_ROOT_RE =
 const NO_PRESERVE_ROOT_RE = /\brm\b[^\n;|]*--no-preserve-root/i;
 
 // What a downloaded script may be piped into: a shell (optionally via sudo) or an interpreter.
-const PIPE_TARGET = "(?:sudo\\s+(?:-\\S+\\s+)*)?(?:(?:ba|z|da|k|t?c)?sh|python[0-9.]*|node|perl|ruby)\\b";
+// `curl … | python3 parse.py` is fine: the local script runs and the download is its input.
+const LOCAL_SCRIPT = "\\s+[\\w./-]+\\.(?:py|[cm]?js|pl|rb)(?![\\w.])";
+const PIPE_TARGET = `(?:sudo\\s+(?:-\\S+\\s+)*)?(?:(?:ba|z|da|k|t?c)?sh\\b|(?:python[0-9.]*|node|perl|ruby)\\b(?!${LOCAL_SCRIPT}))`;
 const PIPE_TO_SHELL_RE = new RegExp(`(?:curl|wget)\\s+[^|\\n;]+\\|\\s*${PIPE_TARGET}`, "i");
 // bash <(curl …) and sh -c "$(curl …)": same thing without a pipe.
 const SUBST_EXEC_RE = /\b(?:ba|z|da|k)?sh\s+(?:<\(\s*(?:curl|wget)\b|-c\s+["']?\$\(\s*(?:curl|wget)\b)/i;

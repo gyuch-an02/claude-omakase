@@ -130,12 +130,15 @@ export async function handle(args: z.infer<typeof offerSkillInput>, server: Serv
   };
 }
 
-function describeApproval(entry: Entry) {
-  const trustLabel = entry.verified
+export function trustLabel(entry: Entry): string {
+  return entry.verified
     ? "human-verified"
     : entry.source_trust === "official"
       ? "official-source (not human-audited)"
       : "community (unverified)";
+}
+
+function describeApproval(entry: Entry) {
   const declaredCount = entry.install.skill_files?.length ?? 0;
   const installScope = willMirrorDirectory(entry)
     ? "whole-directory mirror (GitHub subdirectory, scripts & references included)"
@@ -150,7 +153,7 @@ function describeApproval(entry: Entry) {
     name: entry.name,
     description: entry.description,
     verified: entry.verified,
-    trust_label: trustLabel,
+    trust_label: trustLabel(entry),
     install_scope: installScope,
     source_url: sourceUrl,
   };

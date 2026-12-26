@@ -6,31 +6,44 @@
     "academic",
     "graduate student",
     "professor",
+    "postdoc",
+    "scientist",
     "reproducible research",
-    "jupyter",
-    "python"
+    "연구",
+    "대학원생",
+    "교수"
   ],
-  "recommend": ["jupyter-notebook", "openai-docs"],
+  "recommend": [
+    "k-dense-ai-scientific-agent-skills-skills-paper-lookup-skill-md",
+    "bytedance-deer-flow-skills-public-academic-paper-review-skill-md",
+    "jupyter-notebook"
+  ],
   "evidence": [
     {
-      "match": ["researcher", "academic", "graduate student", "professor"],
+      "match": [
+        "researcher",
+        "academic",
+        "graduate student",
+        "professor"
+      ],
       "source": "https://software-carpentry.org/",
       "note": "Software Carpentry targets researchers learning computational skills for research work."
     },
     {
-      "match": ["reproducible research"],
+      "match": [
+        "reproducible research"
+      ],
       "source": "https://book.the-turing-way.org/reproducible-research/overview/overview-resources/",
       "note": "The Turing Way collects reproducible research practices and resources for research communities."
     },
     {
-      "match": ["jupyter"],
-      "source": "https://arxiv.org/abs/1810.08055",
-      "note": "Jupyter notebooks are discussed as a computational notebook system used in scientific workflows."
-    },
-    {
-      "match": ["python", "phd"],
-      "source": "https://software-carpentry.org/lessons/",
-      "note": "Software Carpentry lessons include Python and are aimed at research learners, including graduate-level audiences."
+      "match": [
+        "phd",
+        "postdoc",
+        "scientist"
+      ],
+      "source": "https://github.com/K-Dense-AI/scientific-agent-skills",
+      "note": "paper-lookup searches PubMed, arXiv, OpenAlex, Crossref and other scholarly APIs without credentials."
     }
   ]
 }

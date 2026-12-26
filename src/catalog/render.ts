@@ -13,6 +13,8 @@ export interface RenderRow {
   verified?: boolean;
   tags?: string[];
   match_score?: number;
+  /** Provenance, shown after the description ("community (unverified)"). */
+  trust?: string;
 }
 
 const MAX_DESC = 80;
@@ -52,7 +54,8 @@ export function renderChecklist(rows: RenderRow[]): string {
   return rows
     .map((r, i) => {
       const hint = i === 0 ? "  ← _best fit for your work_" : "";
-      return `- [ ] **${clip(r.name, 60)}** — ${clip(r.description)}${hint}`;
+      const trust = r.trust ? ` _(${r.trust})_` : "";
+      return `- [ ] **${clip(r.name, 60)}** — ${pitch(r.description, 110)}${trust}${hint}`;
     })
     .join("\n");
 }
@@ -62,6 +65,13 @@ const COMPACT_DESC = 110;
 // ("Use this skill whenever the user wants to create, read, edit… Word documents").
 const LEAD_IN = /^(use|invoke|trigger|activate)\s+(this\s+)?(skill|tool|agent)?\s*(whenever|when|if|to|for|any\s*time)?\s*(the\s+)?(user|you)?\s*(wants?\s+to|needs?\s+to|asks?\s+(you\s+)?to|is\s+asking\s+(you\s+)?to|asks?\s+for|wants?|needs?)?\s*[:,-]?\s*/i;
 
+/** The part of a description that says what the skill does, clipped. */
+export function pitch(description: string, max: number): string {
+  const oneLine = description.replace(/\s+/g, " ").trim();
+  const trimmed = oneLine.replace(LEAD_IN, "");
+  return clip(trimmed.length >= 12 ? trimmed : oneLine, max);
+}
+
 /**
  * One candidate as a single line: `id|description` (verified entries read
  * `id|✓ description`). This is the whole per-candidate payload of find_skill: the
@@ -69,8 +79,6 @@ const LEAD_IN = /^(use|invoke|trigger|activate)\s+(this\s+)?(skill|tool|agent)?\
  * Roughly 4× fewer tokens than the old object-plus-table form.
  */
 export function compactLine(r: { id: string; description: string; verified?: boolean }): string {
-  const oneLine = r.description.replace(/\s+/g, " ").trim();
-  const trimmed = oneLine.replace(LEAD_IN, "");
-  const body = clip(trimmed.length >= 12 ? trimmed : oneLine, COMPACT_DESC).replace(/\|/g, "/");
+  const body = pitch(r.description, COMPACT_DESC).replace(/\|/g, "/");
   return `${r.id.replace(/\|/g, "/")}|${r.verified ? "✓ " : ""}${body}`;
 }

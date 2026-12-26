@@ -43,6 +43,7 @@ const SERVER_INSTRUCTIONS = [
   "Silence is the default: offer at most ONE skill per session, only when it clearly fits the user's current task, and never install without explicit user approval.",
   "When starting a fresh session in a client without CLI hooks, call list_installed_skills once and follow its next_step field for starter-pack onboarding.",
   "When install_skill or doctor_skills reports missing_requirements or setup_hints, present the exact setup commands to the user before proceeding.",
+  "When the user asks whether their installed skills are safe, risky or healthy, call doctor_skills first: it reads every file of every personal skill and returns the lines to look at (scan.findings).",
 ].join(" ");
 interface Tool {
   name: string;
@@ -360,6 +361,13 @@ if (isEntrypoint()) {
   if (subcommand === "tui" || subcommand === "manage") {
     import("./cli/tui.js")
       .then((m) => m.runTui())
+      .catch((e) => {
+        console.error(e);
+        process.exit(1);
+      });
+  } else if (subcommand === "check") {
+    import("./cli/check.js")
+      .then((m) => m.runCheck())
       .catch((e) => {
         console.error(e);
         process.exit(1);

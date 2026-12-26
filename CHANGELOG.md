@@ -9,11 +9,18 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Changed
+- **The plugin is now called `omakase`** (`/plugin install omakase@omakase`). Claude Code reserves plugin names starting with `claude-` for Anthropic, which kept the plugin out of Anthropic's directory. A `renames` entry moves existing installs over. If yours is reported as missing, run the new install command once. The npm package and the repository keep their names.
+
 ### Added
+- **`npx claude-omakase check`** reads every file of every personal skill, whoever installed it, and prints the listing size, the lines that match a risky pattern, and one next step. It is read-only and offline. `doctor_skills` returns the same scan, without the matched text.
+- **Role defaults work.** `profiles/*.json` was documented but never read. The starter-pack picker now opens with the skills for your role: researcher, everyday (new), data scientist, frontend, DevOps, security. Each pick states its trust status. A test keeps the listed ids in the catalog; two dead DevOps ids are replaced.
+- Korean README.
 - **`find_skill` accepts `alt_queries`.** Up to five rephrasings of the same request, searched only when the main query matches the catalog poorly. On 287 eval questions sent as the user's own sentence, a fitting skill reached the top 15 in 94.4% of cases, up from 88.2%. With keywords written by Claude the difference is within noise (94.4% to 94.8%).
 - **A release PR must carry a fresh catalog snapshot.** CI compares `catalog.json` with the published catalog (`scripts/check-snapshot.mjs`).
 
 ### Fixed
+- **Skills that document `curl … | python3 local_script.py` install again.** The safety lint read it as remote code execution, though the download is only the script's input. Piping into a bare interpreter or a shell is still refused.
 - **A broken search-term enrichment run now turns the catalog refresh red** after publishing what did work.
 - **The daily catalog refresh keeps retrying GitHub code search for up to 25 minutes instead of three times.** In Actions a limiter rejects `github-skills` requests while the 10/min quota is untouched, sometimes on the first request of a job, and three retries capped at 70 s each left the adapter with nothing on 4 of the last 9 scheduled runs. The adapter now waits the stated `retry-after` (up to 5 min) and retries until a 25-minute budget is spent, and logs which limit answered. A 403 with no rate-limit header is no longer retried.
 
