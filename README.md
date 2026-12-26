@@ -16,6 +16,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/skills-daily_catalog-ff6b6b.svg" alt="Daily skill catalog">
   <img src="https://img.shields.io/badge/MCP-stdio-blueviolet.svg" alt="MCP stdio">
+  <a href="https://www.tensorblock.co/mcp/servers/github-gyuch-an02-claude-omakase-e38a43b9"><img src="https://mcp-index.tensorblock.co/v1/servers/github-gyuch-an02-claude-omakase-e38a43b9/badge.svg" alt="Indexed on TensorBlock MCP Index" /></a>
 </p>
 
 <p align="center">
