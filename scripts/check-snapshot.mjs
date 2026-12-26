@@ -52,7 +52,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   } else {
     for (const p of r.problems) console.error(`::error::stale catalog snapshot: ${p}`);
     console.error(
-      "Refresh it in this release PR: git fetch origin catalog && git show FETCH_HEAD:catalog.json > catalog.json"
+      "Refresh it in this release PR: git fetch origin catalog && git show FETCH_HEAD:catalog.json | gzip -9n > catalog.json.gz"
     );
     process.exitCode = 1;
   }

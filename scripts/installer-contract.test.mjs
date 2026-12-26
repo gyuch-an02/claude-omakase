@@ -15,9 +15,11 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -93,6 +95,27 @@ test("installer contract: both installers seed the hooks' catalog cache", () => 
 function pluginJson() {
   return JSON.parse(readFileSync(join(repoRoot, ".claude-plugin", "plugin.json"), "utf8"));
 }
+
+test("plugin contract: no committed file is over the plugin directory's 5 MiB limit", () => {
+  const files = execFileSync("git", ["ls-files", "-z"], { cwd: repoRoot, encoding: "utf8" }).split("\0").filter(Boolean);
+  const big = files.filter((f) => existsSync(join(repoRoot, f)) && statSync(join(repoRoot, f)).size > 5 * 1024 * 1024);
+  assert.deepEqual(big, []);
+});
+
+test("plugin contract: with only catalog.json.gz beside them, the hooks still have a catalog", () => {
+  const dir = mkdtempSync(join(tmpdir(), "omk-plugin-"));
+  try {
+    cpSync(join(repoRoot, "hooks"), join(dir, "hooks"), { recursive: true });
+    cpSync(join(repoRoot, "catalog.json.gz"), join(dir, "catalog.json.gz"));
+    const shared = pathToFileURL(join(dir, "hooks", "_shared.mjs")).href;
+    const code = `import(${JSON.stringify(shared)}).then((m) => console.log(m.loadCatalogEntries().length))`;
+    const env = { ...process.env, XDG_CACHE_HOME: join(dir, "cache") };
+    const count = Number(execFileSync(process.execPath, ["-e", code], { env, encoding: "utf8" }));
+    assert.ok(count >= 500, `got ${count} entries`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("plugin contract: plugin.json version matches package.json", () => {
   const pkg = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));

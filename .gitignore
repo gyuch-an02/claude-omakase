@@ -1,5 +1,7 @@
 node_modules/
 dist/
+# unpacked from catalog.json.gz by npm run build
+/catalog.json
 *.log
 adapter-smoke-report.json
 .DS_Store

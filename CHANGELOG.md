@@ -9,6 +9,9 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Fixed
+- The plugin no longer contains a file over 5 MiB, which the plugin directory refuses. The bundled catalog is now `catalog.json.gz`; the npm package is unchanged.
+
 ## [0.11.0] — 2026-12-26
 
 ### Added

@@ -68,10 +68,11 @@ Manual runs: `gh workflow run catalog-refresh.yml -f adapters=handpicked,skills-
 refreshes a subset (the others keep their published entries);
 `-f rollback=true` republishes the previous catalog.
 
-`catalog.json` on `main` is a snapshot: the offline fallback for the plugin
+`catalog.json.gz` on `main` is a snapshot (gzipped because the plugin directory refuses
+files over 5 MiB; `npm run build` unpacks it to an untracked `catalog.json`): the offline fallback for the plugin
 hooks and the input of the contract test in CI. `publish.yml` bundles the
 published catalog into the npm package at release time; refresh main's copy in a
-release PR with `git fetch origin catalog && git show FETCH_HEAD:catalog.json > catalog.json`.
+release PR with `git fetch origin catalog && git show FETCH_HEAD:catalog.json | gzip -9n > catalog.json.gz`.
 CI enforces it: a PR that bumps `package.json`'s version fails unless the
 snapshot is at most 3 days behind the published catalog and lacks no more
 `search_terms` than it (`scripts/check-snapshot.mjs`).

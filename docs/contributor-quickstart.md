@@ -191,14 +191,14 @@ Order matters. First adapter wins on duplicate `id`s. Put handpicked and verifie
 
 ## 5. Smoke-Test Your Adapter Locally
 
-Run your adapter in isolation (without churning the full 8 MB `catalog.json`):
+Run your adapter in isolation:
 
 ```bash
 npm run build
 npm run build:catalog -- --adapter <source>
 ```
 
-Inspect the output, then revert `catalog.json` before committing (`git checkout -- catalog.json`) — the daily CI workflow publishes `catalog.json` to the `catalog` branch once your adapter PR merges.
+Inspect the output in `catalog.json`. Git ignores that file, so there is nothing to revert (delete it and run `npm run build` to get the snapshot back). The daily CI workflow publishes `catalog.json` to the `catalog` branch once your adapter PR merges.
 
 If your adapter needs network and the network is unavailable, document that in the PR. The adapter registry catches failures so one broken source does not abort the whole refresh.
 
