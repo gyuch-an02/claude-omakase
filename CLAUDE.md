@@ -75,7 +75,7 @@ unless that env is set — tests rely on it.
   force-pushed commit: `catalog.json` + `catalog.prev.json`) after
   `scripts/catalog-contract.test.mjs` passes — no PR, nothing committed to
   `main`. It seeds its "previous" catalog from that branch, not from `main`.
-- `catalog.json` on `main` is a **release-time snapshot** (offline fallback for
+- `catalog.json.gz` on `main` (unpacked to an untracked `catalog.json` by `npm run build`; the plugin directory refuses files over 5 MiB) is a **release-time snapshot** (offline fallback for
   the npm package, the plugin hooks, and the contract test in CI);
   `publish.yml` bundles the published catalog into the npm package.
 
@@ -124,7 +124,7 @@ unless that env is set — tests rely on it.
   (`.mcp.json`, runs `npx -y claude-omakase@<exact package.json version>`), the chef skill
   (`skills/omakase-chef/`, the plugin default path), and the three hooks
   auto-registered via `hooks/hooks.json`.
-- Plugin hooks read `${CLAUDE_PLUGIN_ROOT}/hooks/`, whose `../catalog.json`
+- Plugin hooks read `${CLAUDE_PLUGIN_ROOT}/hooks/`, whose `../catalog.json.gz`
   fallback resolves to the committed catalog — no cache seeding needed.
 - `scripts/installer-contract.test.mjs` pins the seams: plugin.json version ==
   package.json version, hooks.json files exist, events/matcher parity with the

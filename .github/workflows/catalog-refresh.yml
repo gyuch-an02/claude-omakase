@@ -59,6 +59,7 @@ jobs:
             cp catalog.json "$RUNNER_TEMP/catalog.published.json"
           else
             echo "::notice::no catalog branch yet — bootstrapping from main's snapshot"
+            gunzip -c catalog.json.gz > catalog.json
             cp catalog.json "$RUNNER_TEMP/catalog.published.json"
           fi
       - uses: actions/setup-node@v7

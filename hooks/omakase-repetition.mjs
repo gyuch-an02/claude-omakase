@@ -58,7 +58,7 @@ import { fileURLToPath } from "node:url";
 import {
   readStdin,
   stateDir,
-  catalogPath,
+  loadCatalogEntries,
   cleanText,
   writeStateAtomic,
   nudgeAllowed,
@@ -324,16 +324,9 @@ function cleanMap(value, valid) {
 
 // Catalog gate: if there is no catalog to search, a nudge to call find_skill
 // would return nothing — so stay silent rather than burn a turn. Uses the shared
-// catalogPath (XDG cache first, bundled package copy second).
+// loader (XDG cache first, bundled copy second).
 function catalogHasEntries() {
-  const p = catalogPath();
-  if (!p) return false;
-  try {
-    const data = JSON.parse(readFileSync(p, "utf8"));
-    return Array.isArray(data.entries) && data.entries.length > 0;
-  } catch {
-    return false;
-  }
+  return loadCatalogEntries().length > 0;
 }
 
 function loadState(file) {

@@ -25,6 +25,7 @@ import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
 
 /** Read the hook's JSON payload from stdin. Returns "" if stdin is unreadable. */
 export function readStdin() {
@@ -49,14 +50,15 @@ export function stateDir() {
 /**
  * Resolve the catalog file the hooks read: the XDG cache copy first (kept fresh
  * by the MCP server), else the bundled copy shipped next to the package (../ from
- * hooks/). Returns null when neither exists.
+ * hooks/): plain in the npm package, gzipped in the plugin, whose directory
+ * refuses files over 5 MiB. Returns null when none exists.
  */
 export function catalogPath() {
   const base = process.env["XDG_CACHE_HOME"] ?? join(homedir(), ".cache");
   const cached = join(base, "claude-omakase", "catalog.json");
   if (existsSync(cached)) return cached;
   const bundled = join(dirname(fileURLToPath(import.meta.url)), "..", "catalog.json");
-  return existsSync(bundled) ? bundled : null;
+  return [bundled, `${bundled}.gz`].find((p) => existsSync(p)) ?? null;
 }
 
 /** Parse the catalog and return its entries array, or [] on any failure. */
@@ -64,7 +66,8 @@ export function loadCatalogEntries() {
   const p = catalogPath();
   if (!p) return [];
   try {
-    const data = JSON.parse(readFileSync(p, "utf8"));
+    const raw = readFileSync(p);
+    const data = JSON.parse((p.endsWith(".gz") ? gunzipSync(raw) : raw).toString("utf8"));
     return Array.isArray(data.entries) ? data.entries : [];
   } catch {
     return [];
