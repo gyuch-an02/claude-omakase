@@ -1,0 +1,56 @@
+{
+  "role": "human-resources",
+  "label": "Hiring and HR · 채용, 인사",
+  "match": [
+    "human resources",
+    "hr",
+    "hr manager",
+    "recruiter",
+    "recruiting",
+    "recruitment",
+    "talent acquisition",
+    "people operations",
+    "people ops",
+    "headhunter",
+    "hiring manager",
+    "인사팀",
+    "인사 담당",
+    "채용",
+    "리크루터",
+    "헤드헌터",
+    "인재 영입",
+    "인사담당",
+    "인사 업무",
+    "인사업무",
+    "인사 관리",
+    "인사관리",
+    "인사부",
+    "인사총무",
+    "인사 직무"
+  ],
+  "recommend": [
+    "anthropics-knowledge-work-plugins-human-resources-skills-interview-prep",
+    "anthropics-knowledge-work-plugins-human-resources-skills-draft-offer",
+    "anthropics-knowledge-work-plugins-human-resources-skills-performance-review",
+    "anthropics-skills-docx"
+  ],
+  "skip": [
+    "quick-review",
+    "write-a-skill"
+  ],
+  "titles": {
+    "anthropics-knowledge-work-plugins-human-resources-skills-interview-prep": "Interview questions and scorecards · 면접 질문과 평가표",
+    "anthropics-knowledge-work-plugins-human-resources-skills-draft-offer": "Write an offer letter · 채용 제안서 쓰기",
+    "anthropics-knowledge-work-plugins-human-resources-skills-performance-review": "Performance reviews · 인사 평가"
+  },
+  "evidence": [
+    {
+      "match": [
+        "human resources",
+        "hr"
+      ],
+      "source": "https://github.com/anthropics/knowledge-work-plugins",
+      "note": "Anthropic's HR skills write interview kits, offer letters and reviews from what the user types; no HR system is needed."
+    }
+  ]
+}

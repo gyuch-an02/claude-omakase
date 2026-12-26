@@ -9,8 +9,6 @@ export interface HookEventContext {
   commit?: boolean;
   cooldownHours?: number;
   relaxed?: boolean;
-  /** Spend a second retrieval pass to tell "below-gate" from "skipped" (tracing only). */
-  explain?: boolean;
 }
 
 export interface HookDecision {

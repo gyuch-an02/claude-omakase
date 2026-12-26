@@ -1,11 +1,14 @@
 # Hallucination-Check Protocol for LLM-Generated Catalog Entries
 
-When Claude (or any LLM) drafts a catalog `Entry` — a `handpicked/*.json` overlay,
-an adapter's output, or a `propose_new_skill` scaffold — it can produce
+When Claude (or any LLM) drafts a catalog `Entry` — a `handpicked/*.json` overlay
+or an adapter's output — it can produce
 **plausible but false** metadata: a package that doesn't exist, a `SKILL.md` URL
 that 404s, a fabricated publisher, or an `http://` source. None of these are
 caught by "the JSON looks right." This protocol defines the three gates every
 LLM-generated entry must pass before it is trusted (`verified: true`) or merged.
+
+`propose_new_skill` writes a personal skill, not a catalog entry. It checks the
+frontmatter, that packages named in install commands exist, and risky commands.
 
 The gates below are not new tooling. They align with checks that exist today:
 - `scripts/test-adapter.mjs` verifies install resolvability (registry lookups + HTTPS `skill_files[*].source` returning HTTP 200).

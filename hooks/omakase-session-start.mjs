@@ -54,4 +54,8 @@ function main() {
   process.exit(0);
 }
 
-main();
+try {
+  main();
+} catch {
+  process.exit(0); // a hook must never break the user's session
+}

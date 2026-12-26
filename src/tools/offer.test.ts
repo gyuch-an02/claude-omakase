@@ -6,7 +6,11 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { handle as offer } from "./offer.js";
 import { handle as findSkill } from "./find-skill.js";
+import { handle as listInstalled } from "./list-installed.js";
+import { handle as recommend, recommendInput } from "./recommend.js";
+import { handle as setProfile } from "./set-profile.js";
 import * as blocklist from "../blocklist.js";
+import { isSnoozed } from "../snooze.js";
 import type { Entry } from "../types.js";
 
 function fakeServer(opts: {
@@ -51,6 +55,14 @@ test("offer_skill: elicit 'never' blocklists and excludes from find_skill", asyn
   assert.equal(after.matches.some((m) => m.startsWith("pr-helper|")), false, "excluded after 'never'");
 });
 
+test("offer_skill: 'never' also covers near twins, not unrelated names", async (t) => {
+  const names = ["sql-optimization", "sql-optimization-patterns", "sql-review"];
+  await withState(t, names.map((n) => ({ ...entry(`x-${n}`, ["sql"]), name: n })));
+  await offer({ id: "x-sql-optimization", decision: "never" }, fakeServer({}));
+  const { matches } = await findSkill({ task_description: "sql", limit: 5 });
+  assert.deepEqual(matches.map((m) => m.split("|")[0]), ["x-sql-review"]);
+});
+
 test("offer_skill: no elicitation capability → mode ask", async (t) => {
   let elicited = false;
   await withState(t, [entry("pr-helper")]);
@@ -86,6 +98,40 @@ test("offer_skill: picker error surfaces loudly, installs nothing", async (t) =>
   assert.equal(existsSync(join(env.skillsDir, "pr-helper")), false, "nothing installed");
 });
 
+test("offer_skill: 'not now' rests the skill for a week, an explicit decision still works", async (t) => {
+  const env = await withState(t, [entry("pr-helper"), entry("other")]);
+  let shown = 0;
+  const server = fakeServer({ elicitation: true, result: { action: "decline" }, onElicit: () => shown++ });
+  assert.equal((await offer({ id: "pr-helper" }, server)).mode, "dismissed");
+  assert.equal((await offer({ id: "pr-helper" }, server)).mode, "snoozed");
+  assert.equal((await offer({ id: "other" }, server)).mode, "dismissed");
+  assert.equal(shown, 2);
+  assert.equal(isSnoozed("pr-helper", Date.now() + 8 * 86_400_000), false);
+  assert.equal((await offer({ id: "pr-helper", decision: "install" }, server)).mode, "installed");
+  assert.ok(existsSync(join(env.skillsDir, "pr-helper", "SKILL.md")));
+});
+
+test("quiet: offers, starter pack and session hints all stop, an explicit ask still works", async (t) => {
+  await withState(t, [entry("pr-helper", ["starter-pack", "review"])]);
+  await setProfile({ quiet: true });
+  assert.equal((await offer({ id: "pr-helper" }, fakeServer({ elicitation: true }))).mode, "quiet");
+  assert.equal((await recommend(recommendInput.parse({}))).mode, "quiet");
+  assert.match((await listInstalled()).next_step, /turned skill suggestions off/);
+  assert.equal((await recommend(recommendInput.parse({ context: "review" }))).mode, "profile-search");
+  await setProfile({ quiet: false });
+  assert.equal((await recommend(recommendInput.parse({}))).mode, "starter-pack");
+});
+
+test("offer_skill: an installed skill is not offered again", async (t) => {
+  const env = await withState(t, [entry("pr-helper")]);
+  await mkdir(join(env.skillsDir, "pr-helper"), { recursive: true });
+  await writeFile(join(env.skillsDir, "pr-helper", "SKILL.md"), "# mine", "utf8");
+  let elicited = false;
+  const res = await offer({ id: "pr-helper" }, fakeServer({ elicitation: true, onElicit: () => (elicited = true) }));
+  assert.equal(res.mode, "already-installed");
+  assert.equal(elicited, false);
+});
+
 test("offer_skill: already-declined short-circuits", async (t) => {
   await withState(t, [entry("pr-helper")]);
   blocklist.add("pr-helper");
@@ -93,7 +139,7 @@ test("offer_skill: already-declined short-circuits", async (t) => {
   assert.equal(res.mode, "already-declined");
 });
 
-test("offer_skill: picker message discloses trust status, source, and whole-directory mirror scope", async (t) => {
+test("offer_skill: picker message discloses trust status, source, and whole-folder scope", async (t) => {
   const communityEntry: Entry = {
     ...entry("acme-pdf"),
     verified: false,
@@ -120,15 +166,16 @@ test("offer_skill: picker message discloses trust status, source, and whole-dire
 
   const res = await offer({ id: "acme-pdf" }, server);
   assert.equal(res.mode, "declined");
-  assert.match(capturedMessage, /community \(unverified\)/i);
-  assert.match(capturedMessage, /whole-directory mirror/i);
+  assert.match(capturedMessage, /made by the community, not checked by a person/);
+  assert.match(capturedMessage, /whole folder/);
   assert.match(capturedMessage, /https:\/\/github\.com\/acme\/skills/);
 
   // Non-elicitation fallback also carries structured disclosure fields
+  await rm(join(process.env["XDG_DATA_HOME"]!, "claude-omakase", "snoozed.json"));
   const askRes = await offer({ id: "acme-pdf" }, fakeServer({ elicitation: false }));
   assert.equal(askRes.mode, "ask");
-  assert.equal(askRes.skill?.trust_label, "community (unverified)");
-  assert.match(askRes.skill?.install_scope ?? "", /whole-directory mirror/);
+  assert.equal(askRes.skill?.trust_label, "made by the community, not checked by a person");
+  assert.match(askRes.skill?.install_scope ?? "", /whole folder/);
   assert.equal(askRes.skill?.source_url, "https://github.com/acme/skills/tree/main/skills/pdf");
 });
 
@@ -159,6 +206,7 @@ async function withState(t: Parameters<typeof test>[1], entries: Entry[]): Promi
   set("XDG_DATA_HOME", join(root, "data"));
   set("XDG_CONFIG_HOME", join(root, "config"));
   set("CLAUDE_OMAKASE_SKILLS_DIR", join(root, "skills"));
+  set("CLAUDE_CONFIG_DIR", join(root, "claude"));
   saved["CLAUDE_OMAKASE_CATALOG_URL"] = process.env["CLAUDE_OMAKASE_CATALOG_URL"];
   delete process.env["CLAUDE_OMAKASE_CATALOG_URL"];
 

@@ -48,6 +48,8 @@ jobs:
           git fetch --depth=1 origin catalog
           git show FETCH_HEAD:catalog.json > catalog.json
           node --test scripts/catalog-contract.test.mjs
+          # The starter picks must exist in the catalog that ships, not only in main's copy.
+          node --test --import tsx src/role-picks.test.ts
 
       # Smoke-test the actual tarball we are about to publish in a clean directory:
       # catches missing `files` entries, broken bin paths, or stray stdout chatter.

@@ -66,6 +66,7 @@ test("evaluateSessionStart commits prune cooldown so MCP prompts do not repeat f
     JSON.stringify({ id: "old-skill", installed_at: oldIso })
   );
   seedUsage(root, 60);
+  writeFileSync(join(root, "data", "claude-omakase", "onboarding.json"), '{"answered":true}');
 
   const first = evaluateSessionStart({ source: "startup", sessionId: "mcp-1", commit: true });
   assert.equal(first.shouldNudge, true);
@@ -120,10 +121,10 @@ test("evaluateSessionStart offers to clear a stale skill even when the starter p
 test("evaluateSessionStart never calls a skill idle for longer than usage has been tracked", (t) => {
   const root = withIsolatedEnv(t);
   seedStarterCatalog(root);
-  mkdirSync(join(root, "skills", "starter-a"), { recursive: true }); // pack complete: no onboarding noise
   const receiptsDir = join(root, "data", "claude-omakase", "installed");
   mkdirSync(join(root, "skills", "old-skill"), { recursive: true });
   mkdirSync(receiptsDir, { recursive: true });
+  writeFileSync(join(root, "data", "claude-omakase", "onboarding.json"), '{"answered":true}'); // no onboarding noise
   const oldIso = new Date(Date.now() - 200 * 24 * 60 * 60 * 1000).toISOString();
   writeFileSync(join(receiptsDir, "old-skill.json"), JSON.stringify({ id: "old-skill", installed_at: oldIso }));
 

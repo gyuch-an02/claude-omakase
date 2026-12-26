@@ -159,6 +159,42 @@ export function declinedIds() {
   return new Set(Array.isArray(data?.declined) ? data.declined : []);
 }
 
+/** "Not now" keeps a skill away for a week. Written by src/snooze.ts: skill id -> when it was passed on (ms). */
+export function isSnoozed(id, now = Date.now()) {
+  const base = process.env["XDG_DATA_HOME"] ?? join(homedir(), ".local", "share");
+  const at = Number(loadMap(join(base, "claude-omakase", "snoozed.json"))[id]);
+  return at > 0 && now - at < 7 * 24 * 60 * 60 * 1000;
+}
+
+/**
+ * Is `entry` declined, or a near twin of a declined entry? Same rule as excluder() in
+ * src/blocklist.ts: the same name or, from two words up, one name extending the other.
+ */
+export function isDeclined(entry, declined, entries) {
+  if (declined.has(entry.id)) return true;
+  if (declined.size === 0) return false;
+  const key = (name) => String(name ?? "").trim().toLowerCase().replace(/[\s_]+/g, "-");
+  const extendsName = (long, short) => short.includes("-") && long.startsWith(`${short}-`);
+  const name = key(entry.name);
+  return entries.some((e) => {
+    if (!e || !declined.has(e.id)) return false;
+    const n = key(e.name);
+    return n === name || extendsName(name, n) || extendsName(n, name);
+  });
+}
+
+/** True once the user answered the starter-pack question (written by the MCP server). */
+export function onboardingAnswered() {
+  const base = process.env["XDG_DATA_HOME"] ?? join(homedir(), ".local", "share");
+  return loadJson(join(base, "claude-omakase", "onboarding.json"), null)?.answered === true;
+}
+
+/** The profile set_profile saves; {} when missing or corrupt. `quiet: true` means "stop suggesting". */
+export function loadProfile() {
+  const base = process.env["XDG_CONFIG_HOME"] ?? join(homedir(), ".config");
+  return loadJson(join(base, "claude-omakase", "profile.json"), {});
+}
+
 /**
  * Lowercased names of every skill on this machine: the skills dir plus skills
  * bundled in installed plugins. Symlinks count: skills
@@ -281,12 +317,12 @@ function loadBudget(now) {
 
 /**
  * Why a `kind` nudge may not fire for this session right now, or null if it
- * may. Read-only. Reasons: "off" (session total is 0), "day", "session",
+ * may. Read-only. Reasons: "off" (session total is 0, or the user asked for quiet), "day", "session",
  * "kind".
  */
 export function nudgeBlocked(sessionId, kind, now = Date.now()) {
   const limits = nudgeLimits();
-  if (limits.session <= 0) return "off";
+  if (limits.session <= 0 || loadProfile().quiet === true) return "off";
   const group = nudgeGroup(kind);
   const groupLimit = limits.groups[group] ?? 1;
   if (groupLimit <= 0) return "kind";
@@ -303,11 +339,14 @@ export function nudgeAllowed(sessionId, kind, now = Date.now()) {
   return nudgeBlocked(sessionId, kind, now) === null;
 }
 
-/** Spend one `kind` nudge from this session's budget. */
+/**
+ * Spend one `kind` nudge from this session's budget. False when it could not be
+ * saved: the caller must then stay silent, or the nudge would repeat on every prompt.
+ */
 export function recordNudge(sessionId, kind, now = Date.now()) {
   const state = loadBudget(now);
   state.log.push({ session: sessionId, kind, ts: now });
-  writeStateAtomic(budgetFile(), state);
+  return writeStateAtomic(budgetFile(), state);
 }
 
 // ---------------------------------------------------------------------------
@@ -404,13 +443,19 @@ export function hookVia(hookUrl = import.meta.url) {
   return "other";
 }
 
-/** Read + JSON.parse a state file, returning `fallback` on any failure. */
+/** Read + JSON.parse a state file, returning `fallback` on any failure or a bare `null`. */
 export function loadJson(file, fallback) {
   try {
-    return JSON.parse(readFileSync(file, "utf8"));
+    return JSON.parse(readFileSync(file, "utf8")) ?? fallback;
   } catch {
     return fallback;
   }
+}
+
+/** A state file that must be a plain object: a number or an array there would never save a key. */
+export function loadMap(file) {
+  const data = loadJson(file, null);
+  return data && typeof data === "object" && !Array.isArray(data) ? data : {};
 }
 
 /**
@@ -431,28 +476,23 @@ export function writeStateAtomic(file, state) {
     try {
       writeFileSync(tmp, JSON.stringify(state), "utf8");
       renameSync(tmp, file);
+      return true;
     } catch (e) {
       rmSync(tmp, { force: true });
       throw e;
     }
   } catch {
-    /* best-effort */
+    return false; // best-effort
   }
 }
 
 /**
- * Strip control characters and collapse whitespace in catalog-derived text
+ * Strip control and invisible (bidi, zero-width, tag) characters and collapse whitespace in catalog-derived text
  * before it goes into an injected nudge. Defensive against scraped name/
  * description fields that carry markup or newlines.
  */
 export function cleanText(s) {
-  let out = "";
-  for (const ch of String(s ?? "")) {
-    const code = ch.codePointAt(0);
-    // Drop C0 controls (0x00-0x1f) and DEL (0x7f); keep everything else.
-    out += code <= 0x1f || code === 0x7f ? " " : ch;
-  }
-  return out.replace(/\s+/g, " ").trim();
+  return String(s ?? "").replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim();
 }
 
 export function usageFile() {
@@ -464,8 +504,7 @@ export function pruneFile() {
 }
 
 export function loadSkillUsage() {
-  const data = loadJson(usageFile(), {});
-  return data && typeof data === "object" ? data : {};
+  return loadMap(usageFile());
 }
 
 export function recordSkillUsage(skillId, now = Date.now()) {

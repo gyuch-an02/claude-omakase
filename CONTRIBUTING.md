@@ -52,7 +52,7 @@ Tools, types, install pipeline, catalog cache. Standard TypeScript contribution.
 - **Skill file writes go through `installer/code-skills.ts`.** It is the only module that creates files under `~/.claude/skills/<id>/`. Add tests when extending.
 - **No silent installs.** `install_skill` and `propose_new_skill` are the only tools that write user-visible state; their description must signal "ask first" so Claude does. Don't add new write paths without the same protection.
 - **Adapters never run install commands.** They are pure metadata producers.
-- **Don't add a network call without a reason.** Today the only outbound paths are (a) catalog refresh and (b) skill file download during approved installs. New endpoints need an issue first.
+- **Don't add a network call without a reason.** Today the only outbound paths are (a) catalog refresh, (b) skill file download during approved installs, and (c) npm/PyPI lookups that check the packages a drafted skill installs. New endpoints need an issue first.
 - **TS types follow `src/types.ts`.** There is one source of truth for the catalog Entry shape.
 
 ## Local loop

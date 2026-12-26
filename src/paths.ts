@@ -73,7 +73,3 @@ export function bundledCatalogPath(): string {
   // (/C:/…) and under paths containing spaces (percent-encoded in .pathname).
   return fileURLToPath(new URL("../catalog.json", import.meta.url));
 }
-
-export function packageTemplatesDir(): string {
-  return fileURLToPath(new URL("../templates", import.meta.url));
-}

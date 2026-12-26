@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { handle } from "./propose-new-skill.js";
+import { handle, normalizeDescription } from "./propose-new-skill.js";
 
 const validDraft = `---
 name: safe-skill
@@ -231,9 +231,8 @@ test("propose_new_skill: an underivable slug is rejected before writing anywhere
       handle(
         {
           task_description: "한국어로만 작성된 설명입니다",
-          draft_body: validDraft,
         },
-        {} as Server
+        fakeServer({ content: { type: "text", text: validDraft } })
       ),
     /could not derive a valid skill slug/
   );
@@ -251,6 +250,76 @@ test("propose_new_skill: never overwrites an existing skill", async (t) => {
     /already exists/
   );
   assert.equal(readFileSync(join(skillsDir, "grill-me", "SKILL.md"), "utf8"), "installed");
+});
+
+const koreanDraft = `---
+name: friday-summary-email
+description: 금요일 정리: 회의록을 요약 메일로 바꿉니다
+---
+
+# 금요일 요약 메일
+
+## 순서
+
+1. 이번 주 회의록을 붙여 달라고 합니다.
+2. 결정한 일과 할 일을 나눠 메일 초안을 씁니다.
+3. 보내기 전에 확인을 받습니다.
+`;
+
+test("propose_new_skill: a plain Korean chore is saved without a slug, English headings or commands", async (t) => {
+  const skillsDir = await withTempSkillsDir(t);
+
+  const result = await handle(
+    {
+      task_description: "매주 금요일마다 회의록을 요약 메일로 정리해요",
+      triggers: ["금요일 요약 메일"],
+      draft_body: koreanDraft,
+    },
+    {} as Server
+  );
+
+  assert.equal(result.slug, "friday-summary-email");
+  const written = readFileSync(join(skillsDir, "friday-summary-email", "SKILL.md"), "utf8");
+  // The unquoted "정리: " would make Claude Code drop the whole frontmatter, and
+  // Claude only sees the phrase if the description carries it.
+  assert.equal(descriptionOf(written), '금요일 정리: 회의록을 요약 메일로 바꿉니다 ("금요일 요약 메일")');
+  assert.ok(written.includes("2. 결정한 일과 할 일을 나눠 메일 초안을 씁니다."));
+});
+
+test("normalizeDescription: every YAML spelling ends up as one valid line", () => {
+  for (const [yaml, expected] of [
+    ['"Weekly: mail"', "Weekly: mail"],
+    ["'It''s weekly'", "It's weekly"],
+    ['"weekly mail" turns notes: into mail', '"weekly mail" turns notes: into mail'],
+    ["Turns notes\n  into mail", "Turns notes into mail"],
+    [">-\n  Turns notes: weekly\n\n  into mail", "Turns notes: weekly into mail"],
+  ] as const) {
+    const out = normalizeDescription(`---\nname: a-b\ndescription: ${yaml}\nlicense: MIT\n---\nBody\n`, []);
+    assert.equal(out, `---\nname: a-b\ndescription: ${JSON.stringify(expected)}\nlicense: MIT\n---\nBody\n`);
+  }
+});
+
+// A JSON string is also a valid YAML double-quoted value.
+function descriptionOf(skillMd: string): string {
+  return JSON.parse(/^description: (.*)$/m.exec(skillMd)![1]!) as string;
+}
+
+test("propose_new_skill: install commands in backticks or alone on a line are read correctly", async (t) => {
+  await withTempSkillsDir(t);
+  const asked: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    asked.push(url);
+    return { ok: true } as Response;
+  });
+
+  await handle(
+    {
+      task_description: "format files with prettier",
+      draft_body: validDraft.replace("3. Make", "3. Run `npm install prettier`를 실행\n```\nnpm install\n```\n4. Make"),
+    },
+    {} as Server
+  );
+  assert.deepEqual(asked, ["https://registry.npmjs.org/prettier"]);
 });
 
 async function withTempSkillsDir(t: Parameters<typeof test>[1]): Promise<string> {

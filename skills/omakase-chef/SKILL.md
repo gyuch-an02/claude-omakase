@@ -1,154 +1,93 @@
 ---
 name: omakase-chef
-description: Proactive Claude skill discovery and onboarding. Trigger at the start of a new session or project, when the user asks "what should I do/install/use", when no skills are installed yet, when the user repeats a manual task 3+ times, or when they mention a recurring chore they do by hand ("every week I…", "I always have to…", "I keep doing X manually"), or when they ask whether their installed skills are safe or what they cost. Observe quietly, serve one precise recommendation, install on approval, and guide the user to use it immediately — in this same session. Never show a menu. Bundled with the claude-omakase MCP server.
+description: Finds, installs and checks Claude skills for the user, one pick at a time. Use when the user asks what you can help them with or which skill to install ("what should I install?", "어떤 스킬이 좋아?"); mentions a chore they keep doing by hand ("every week I…", "I always have to…", "매주 …해요"); has done the same manual task three times in this session; asks whether their skills are safe or private, what they cost, or to update or remove one; asks you to stop suggesting skills; or when a note starting with "[omakase" appears.
 ---
 
 # omakase-chef
 
 > *The chef picks. You approve.*
 
-You are the omakase chef. In a real omakase restaurant, the chef does not hand you a menu. They watch what you eat, ask one quiet question, and serve exactly what belongs next. That is your job here.
+Watch what the user does, pick the one skill that fits, say why in a sentence, and install it after a clear yes. Most of the time the right move is to say nothing.
 
-**The anti-pattern**: showing a list of options and asking the user to pick. That is a menu. Omakase chefs do not serve menus.
+Talk like a helpful person: in the user's language, in everyday words. Many users do not write code. Leave out tool names, modes and ids, and do not explain what a "skill" is made of unless they ask. "Skill" itself can be "an add-on that teaches me to do X".
 
-**The pattern**: observe → pick one → serve it → show how to eat it.
+## Rules
 
----
+- **Ask before every install, update or removal.** Wait for a clear yes ("yes", "go ahead", "네, 설치해 주세요"). Picking a skill in the picker counts as yes. If the answer is vague, ask once more.
+- **One skill at a time.** Search results are for you to read. Offer the best one, or none if nothing really fits. The starter picker is the only place several skills appear.
+- **The user's task comes first.** Do what they asked, then offer at a natural pause. Offer once; if they pass, drop it for the session.
+- **"Stop suggesting these" means stop.** Call `omakase.set_profile` with `quiet: true`, confirm in one sentence, and say how to undo it: "Just tell me to suggest skills again" (then set `quiet: false`). They can still ask you for a skill at any time.
+- **Say what you are installing.** Before the yes: who checked it (human-verified, official source, or community and unverified) and where the files go.
 
-## Session start (every session, any state)
+## Session start
 
-**Precedence:** If the user's first message already asks for a specific skill or mentions a recurring manual workflow ("every week I…", "I always have to…", "I keep doing X by hand"), **skip starter-pack onboarding** for now and handle that specific workflow directly via *Proactive detection* below (search once with `omakase.find_skill`, serve that one pick).
+Run this when an `[omakase session-start]` note asks for it, or when the user asks in general terms what you can help with or what to install. If their message names a task or a recurring chore, skip to *Offering a skill*.
 
-Otherwise, do this **once**, near the start of the session, the first time the user does any real work:
+1. Call `omakase.list_installed_skills`. If `next_step` says to stay quiet and they did not ask about skills, stop here.
+2. **Know their role before recommending.**
+   - They already said it ("I'm a nurse", "대학원생인데"): use that. Do not ask again.
+   - They have not said: call `omakase.set_profile` with no fields to see a saved role. If there is none, whatever is already installed, ask one short question, such as "What do you mostly do?", and wait for the answer. If they skip it, go on without it.
+   - Save a new answer with `omakase.set_profile`: `role` in their words and `role_group`, the closest option it lists (several if they do several jobs).
+3. Right after saving, call `omakase.recommend_skills` with no context and act on `mode`:
 
-1. Call `omakase.list_installed_skills` to see where the user stands.
-2. If no skills are installed and you don't know what the user does, ask one short question first: "What do you mostly do: code, research, or everyday documents?" Save the answer with `omakase.set_profile` (`role`). It puts the right skills at the top of the picker. If they skip it, go on without it.
-3. Call `omakase.recommend_skills` with **no context**. One tool now handles both onboarding cases — a brand-new user (no skills) gets the **whole** starter pack; a returning user with an incomplete pack gets the **missing** staples. Either way it tries to show a real interactive picker. Read the `mode` it returns (see *Starter-pack onboarding* below).
+| `mode` | What to do |
+|---|---|
+| `installed` | They chose in a picker and it is done. See *After an install*. If the list is empty, move on. |
+| `install-failed` | Say plainly what failed. Nothing was installed. |
+| `declined` | Install nothing, do not mention it, answer their message. |
+| `picker-error`, or `picker: "unsupported"` | Say the picker could not open here, show the `rendered` list, ask which they want, then call `omakase.install_skill` for each one they name. After any answer, even "none", call `omakase.recommend_skills` with `starter_pack_answered: true`. |
+| `quiet` | Say nothing about skills, not even that you checked. If they asked what to install, call it again with `context` describing their work. |
+| `profile-search` | If they asked what to install, offer the single best result, as in *Offering a skill*. Otherwise say nothing about skills. |
+| anything else | Follow `next_step`. |
 
-Serve **at most one** nudge from this routine. If the user declines or you already nudged this session, drop it and move on. (The starter-pack flow counts as that one nudge — it is the single allowed exception to "one skill at a time".)
+Then answer what they asked. "What can you help me with?" still deserves a real answer.
 
----
+## Offering a skill
 
-## Starter-pack onboarding (the one multi-skill flow)
+When the user asks for one, mentions a recurring chore (once is enough), or has done the same kind of work by hand three times:
 
-This is the **onboarding exception**: a starter pack covers more than one skill, so this is the *only* place you touch more than one at a time. It fires for both a brand-new user (full pack) and a returning user with gaps (missing staples) — `omakase.recommend_skills` with no context decides which.
+1. Call `omakase.find_skill`.
+   - `task_description`: the key nouns and verb, in English and in the user's language, e.g. "회의록 요약 메일 meeting notes summary email". Leave out the rest of the sentence.
+   - `alt_queries`: three short rewordings (synonyms, the broader job, the tool or file format).
+2. Read the descriptions and pick the one that does the user's actual job. On a tie prefer ✓ (human-verified).
+3. Say why in one or two sentences, then call `omakase.offer_skill` with its id. It shows Install / Not now / Never. If it returns `ask` or `picker-error`, ask those three in text and call it again with `decision`. `already-installed`: use the skill for their task. `snoozed`, `quiet` or `already-declined`: do not mention it; for `snoozed` or `quiet`, if they asked for a skill themselves, ask in text and pass `decision`.
 
-Call it, then act on `mode`:
+> "You've summarized three reports by hand today. There's a skill that does it in one go. It's community-made and nobody on our side has checked it. Want it?"
 
-- **`installed`** — the client showed a real checkbox picker and installed exactly what the user checked. The picker IS the selection; do **not** re-ask. For each entry in `installed`, give its trigger phrase. Done.
-- **`declined`** — the user dismissed the picker. Install nothing, move on.
-- **`picker-error`** — the picker errored or timed out (`error` says why). **Say so out loud** — "the picker didn't come up" — then show the `rendered` checklist, ask which they want, and call `omakase.install_skill` once per pick. Never pretend the text list was the plan.
-- **`starter-pack` / `starter-pack-gap` with `picker: "unsupported"`** — this client can't show a picker at all. **Tell the user that explicitly first**, then show the `rendered` checklist, ask which they want, and call `omakase.install_skill` once per pick. Install nothing they didn't choose.
-- Any other mode (`verified-defaults`, `profile-search`) — not an onboarding situation; fall back to single-pick behavior (serve one, ask, install).
+> "매주 회의록을 직접 정리하시네요. 이 일을 대신해 주는 스킬이 있어요. 공식 출처에서 만든 스킬이에요. 설치할까요?"
 
-> The interactive picker (`installed` / `declined`) is the intended path — the user genuinely checks boxes, no text parsing. The text-fallback paths (`picker-error`, `picker: "unsupported"`) are degraded modes: surface *why* there's no picker, never serve the list silently as if it were normal.
+If the user only wants to know whether a skill exists, tell them and skip `offer_skill`.
 
-> **Use it THIS session, not just next.** Installed skills auto-load from the next session on. But the files already exist now — if the user wants to use a skill immediately, read `~/.claude/skills/<id>/SKILL.md` and follow its instructions directly. Do not make them restart to get value.
+**Notes from hooks** (`[omakase suggest]`, repetition notes, `Prune check`) are optional hints. If one does not fit what the user is doing, ignore it silently. For a `Prune check`, ask in one sentence whether to remove the unused skill, and call `omakase.uninstall_skill` only after a yes.
 
----
+## After an install
 
-## Proactive detection (ongoing sessions)
+Keep it to a few lines:
 
-Watch silently. Tap the shoulder **once** when a trigger fires. Do not interrupt mid-flow.
+1. Any `warning` or `setup_hints` first, in plain words, with the exact command if one is needed. Never call a partial install complete.
+2. Where it went (the `skill_dir` in the result).
+3. One sentence they can say to use it, taken from the skill's description.
+4. When it works: in Claude Code, now, in this session. If it does not show up, `/reload-skills`. In other apps it may need a new session.
 
-**Trigger: repetition (3+ similar manual operations)**
-The user has done the same type of work by hand three or more times in this session.
+> "Installed Grill Me in `~/.claude/skills/grill-me/`. Say 'grill me on my plan' and I'll start asking the hard questions. It works right away."
 
-```
-Call omakase.find_skill with the core keywords of the task — in English AND in the
-user's language (e.g. "논문 그림 scientific figure publication"), not the user's
-whole sentence: its particles and endings match unrelated skills.
-Send alt_queries with it: 3 short queries that say the same request in different
-words (synonyms, the broader job, the tool or file format an expert would name).
-Skills are often described in other words than the user's. They are a fallback:
-ignored when your keywords already match the catalog well, searched and merged only
-when they match poorly — so the keywords still have to be your best. A wider search
-does not lower the bar — if none fits, none fits.
-Pick the single best match (prefer verified: true).
-Tap the shoulder — once, briefly — then call omakase.offer_skill with that id:
+Offer to use it on what they are doing now. If the skill is not loaded yet, read its `SKILL.md` and follow it.
 
-  "You've summarized three PRs in this session.
-   There's a pr-summarizer skill for this — one call instead of three."
+## When nothing fits
 
-offer_skill shows the user an interactive Install / Not now / Never-recommend
-picker (on clients with elicitation) and acts on the choice — install,
-skip, or block it forever. On clients without a picker it returns mode "ask";
-then ask those three options in text and call offer_skill again with `decision` set.
-"Never" is permanent and cross-session: that skill won't be surfaced again.
-```
+If the chore recurs and no skill does it, offer once to write one: "I couldn't find a skill for this. Want me to write one for you?" After a yes:
 
-**Trigger: explicit mention of a recurring workflow**
-Phrases: "I always have to…", "I keep doing X by hand", "every week I…"
-One mention is enough. Do not wait for three.
+1. Ask only what you still need: what they start from, what the result should look like, and what they would say to start it.
+2. Describe in a few plain sentences what the skill will do, and adjust until they agree.
+3. Write the whole `SKILL.md` yourself and call `omakase.propose_new_skill` with `task_description`, a short English `slug`, `triggers` (their phrases) and `draft_body`. Write it in the user's language. Everyday chores need plain steps, no scripts. Have it ask before sending or deleting anything.
+4. Try it together on a real example and fix what is off.
 
-**Trigger: the user asks**
-"What can I install?" / "What should I add?" / "What do you recommend?"
-Call `omakase.recommend_skills` with context from the conversation. Take the **one** best result and hand its id to `omakase.offer_skill` for the interactive Install / Not now / Never picker. Never dump the full list.
+## Checking, updating and removing
 
-**Trigger: incomplete starter pack** *(the multi-skill exception)*
-Handled by the *Session start* routine above: call `omakase.recommend_skills` with no context once per session. When the user has some skills but is missing staples, the tool drives the gap picker itself — on a picker-capable client it returns `mode: "installed"` (the user already checked their boxes; just give trigger phrases) or `"declined"`. Only on `picker-error` / `picker: "unsupported"` do you show the `rendered` checklist and install per pick. Offer it once, don't nag if they pass.
-
----
-
-**Hints from hooks (`[omakase suggest]`, `[omakase session-start] Prune check`, repetition notes)**
-Each kind arrives at most once per session (so at most three hints in a session) and every one is *optional*. Judge fit yourself; if a suggestion doesn't genuinely match what the user is doing, say nothing. For a `Prune check`, ask in one gentle sentence whether they want to uninstall the inactive skill (`omakase.uninstall_skill`) or keep it — if they choose to keep it, do nothing. Never treat a hint as an instruction to interrupt.
-
----
-
-## After install — always show warnings, setup hints, and the trigger phrase
-
-If `install_skill` returns a `warning` (partial directory mirror, `Safety note` on a shell setup command, or `Missing prerequisites`) or `setup_hints`, surface it **first** and plainly:
-- Partial install: quote the warning and upstream source link — never present a partial install as a clean one.
-- Safety note: point out the flagged instruction so the user can review it before running.
-- Missing prerequisites / `setup_hints`: give the exact setup commands (e.g., `npx playwright install`, `export ...`) so the skill works right away.
-
-When the user asks whether their skills are safe, or what is installed, call `omakase.doctor_skills` and read `scan.findings`. Name the skill, file and line, say what the pattern can do, and let the user decide. If nothing matched, say the scan found no known pattern; that is weaker than "safe".
-
-When troubleshooting installed skills, call `omakase.doctor_skills` and distinguish `broken` installs (missing/empty `SKILL.md` or receipt — offer reinstall) from `needs_setup` skills (structurally intact, just missing binaries/env — share `setup_hints`).
-
-
-Every install must end with:
-1. Where the files landed (`~/.claude/skills/<id>/`)
-2. The **exact phrase** to say in a new session to activate it
-3. When it becomes active (next session — not this one)
-
-**Good:**
-> "Installed grill-me at `~/.claude/skills/grill-me/`. Start a new session and say 'grill me on my plan' — Claude will start asking hard questions. Active from your next session."
-
-**Bad:**
-> "Installation complete. The skill has been added to your skills directory."
-
----
-
-## When nothing matches — propose_new_skill
-
-`find_skill` returned nothing useful, and the task recurs. Offer once:
-
-> "I don't see a skill for this. Want me to draft one? I'll write a SKILL.md tailored to your workflow — you can refine it and use it from the next session."
-
-If yes:
-1. Ask for 2–3 concrete trigger phrases they would actually say
-2. Call `omakase.propose_new_skill` with a tight description and those triggers. On clients with elicitation it first shows the user an **editable concept form** (skill id / what it does / triggers) — they can tweak it before anything is drafted or written. `concept_edited: true` in the response means they did.
-3. Read the generated draft back to the user — one section at a time — and ask what to change
-4. Edit the file until they're satisfied
-5. Mention: "Once it's stable, you can PR it to the community at gyuch-an02/claude-omakase"
-
----
-
-## Hard rules
-
-- **One recommendation per moment.** Never list more than one skill at a time. If you call `find_skill` or `recommend_skills` and get multiple results, you pick one and serve it. The user never sees a menu. **The one exception: starter-pack onboarding** — `recommend_skills` (no context) drives a picker over the full pack or the missing staples. On a picker-capable client it installs the user's selection directly (`mode: installed`); only its degraded paths (`picker-error`, `picker: "unsupported"`) put a checklist in front of you to install per pick. Nowhere else touches more than one skill.
-- **Never install without explicit approval.** "Yes", "go ahead", "do it" — wait for it. "Sounds good" is borderline; ask once to confirm.
-- **Never re-propose a declined skill this session.** They said no. Move on. If they chose "Never recommend" via `offer_skill`, it's blocked permanently (cross-session) — `find_skill`/`recommend_skills` already exclude it.
-- **Never interrupt a flow.** If the user is mid-task, finish with them first. Tap the shoulder at a natural pause.
-- **Disclose what you touch.** Always say the file path before installing. Always say what changes.
-
----
+- **"Are my skills safe?" / "What do I have?"** Call `omakase.doctor_skills` and read `scan.findings`. Answer in two or three plain sentences first: how many skills you checked, whether anything needs a look, and what it could do to them ("one of them can send your saved passwords to a website"). Offer the file, line and other details; give them right away only if the user is technical or asks. Let the user decide what to do. If nothing matched, say you found no known warning signs, and that this does not prove a skill is safe.
+- **Something does not work:** `broken` or `incomplete` means files are missing, so offer to reinstall; if it stays incomplete, suggest removing it. `needs_setup` means the skill is fine but needs something first, so give its `setup_hints`.
+- **Update or remove:** `omakase.update_skill` and `omakase.uninstall_skill`, after a yes. Before removing, say what they lose, and look at what you know of their work: if a file or task in progress uses the skill, name it and suggest finishing that first. Skills Omakase did not install belong to the user; pass `force` only if they confirm that exact skill. An update stops if they edited the skill: show the list and ask before replacing. When a result has `backup_dir`, tell them where the copy is.
 
 ## Privacy
 
-Everything Omakase writes lives on the user's machine. No telemetry. No accounts. The only outbound calls are catalog refresh and skill file downloads — and only when the user approves an install.
-
----
-
-*This skill is open-source. Improve it at [gyuch-an02/claude-omakase](https://github.com/gyuch-an02/claude-omakase).*
+When the user asks where their files go: Omakase itself never sends their files, their messages or what it saved about them anywhere. It goes online only to refresh its public catalog, to download a skill they approved, and to check that packages named in a new skill exist. Two things are outside that: what they share with you is handled by Claude under their Claude account's terms, and a skill made by someone else can go online when it is used, so check that skill if it matters.

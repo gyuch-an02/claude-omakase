@@ -19,8 +19,9 @@ export interface RenderRow {
 
 const MAX_DESC = 80;
 
-function clip(text: string, max = MAX_DESC): string {
-  const oneLine = text.replace(/\s+/g, " ").trim();
+/** One line, no control characters (catalog text is untrusted), at most `max` long. */
+export function clip(text: string, max = MAX_DESC): string {
+  const oneLine = text.replace(/[\s\p{Cc}]+/gu, " ").trim();
   if (oneLine.length <= max) return oneLine;
   return oneLine.slice(0, max - 1).trimEnd() + "…";
 }
@@ -55,7 +56,7 @@ export function renderChecklist(rows: RenderRow[]): string {
     .map((r, i) => {
       const hint = i === 0 ? "  ← _best fit for your work_" : "";
       const trust = r.trust ? ` _(${r.trust})_` : "";
-      return `- [ ] **${clip(r.name, 60)}** — ${pitch(r.description, 110)}${trust}${hint}`;
+      return `- [ ] **${clip(r.name, 60)}** — ${clip(r.description, 200)}${trust}${hint}`;
     })
     .join("\n");
 }
@@ -63,7 +64,7 @@ export function renderChecklist(rows: RenderRow[]): string {
 const COMPACT_DESC = 110;
 // Boilerplate lead-ins that carry no information about WHAT the skill does
 // ("Use this skill whenever the user wants to create, read, edit… Word documents").
-const LEAD_IN = /^(use|invoke|trigger|activate)\s+(this\s+)?(skill|tool|agent)?\s*(whenever|when|if|to|for|any\s*time)?\s*(the\s+)?(user|you)?\s*(wants?\s+to|needs?\s+to|asks?\s+(you\s+)?to|is\s+asking\s+(you\s+)?to|asks?\s+for|wants?|needs?)?\s*[:,-]?\s*/i;
+const LEAD_IN = /^(use|invoke|trigger|activate)\s+(this\s+)?(skill|tool|agent)?\s*(whenever|when|if|to|for|any\s*time)?\s*(the\s+)?(user|you)?\s*(wants?\s+to|needs?\s+to|requests?\s+to|asks?\s+(you\s+)?to|is\s+asking\s+(you\s+)?to|asks?\s+for|wants?|needs?)?\s*[:,-]?\s*/i;
 
 /** The part of a description that says what the skill does, clipped. */
 export function pitch(description: string, max: number): string {
@@ -73,12 +74,34 @@ export function pitch(description: string, max: number): string {
 }
 
 /**
+ * What a skill does, as a sentence for a person to read in a picker: the catalog's own
+ * English + Korean "when" line if it has one, else the description. Unlike pitch(), the
+ * lead-in only goes when a verb follows ("wants to create…"), so it never starts mid-sentence.
+ */
+export function summary(e: { description: string; when?: { en: string; ko: string } }): string {
+  if (e.when?.en && e.when.ko) return `Use it ${clip(e.when.en, 110)} · ${clip(e.when.ko, 80)}`;
+  const oneLine = clip(e.description, Infinity);
+  const lead = LEAD_IN.exec(oneLine)?.[0] ?? "";
+  const body = /\bto\s*$/i.test(lead) ? oneLine.slice(lead.length) : oneLine;
+  // The first sentence says what it does; the rest is trigger wording meant for Claude.
+  const first = /^.{20,}?[.!?](?=\s)/.exec(body)?.[0] ?? body;
+  return clip(first.charAt(0).toUpperCase() + first.slice(1), 110);
+}
+
+/**
  * One candidate as a single line: `id|description` (verified entries read
  * `id|✓ description`). This is the whole per-candidate payload of find_skill: the
  * id is all install_skill needs, and the description is what Claude judges on.
  * Roughly 4× fewer tokens than the old object-plus-table form.
  */
-export function compactLine(r: { id: string; description: string; verified?: boolean }): string {
+export function compactLine(r: {
+  id: string;
+  description: string;
+  verified?: boolean;
+  source_trust?: string;
+  author?: { name: string };
+}): string {
   const body = pitch(r.description, COMPACT_DESC).replace(/\|/g, "/");
-  return `${r.id.replace(/\|/g, "/")}|${r.verified ? "✓ " : ""}${body}`;
+  const by = r.author?.name ? ` [${r.source_trust === "official" ? "official, " : ""}by ${clip(r.author.name, 30).replace(/\|/g, "/")}]` : "";
+  return `${r.id.replace(/\|/g, "/")}|${r.verified ? "✓ " : ""}${body}${by}`;
 }

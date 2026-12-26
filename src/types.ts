@@ -112,6 +112,10 @@ export interface InstalledRecord {
 export interface Profile {
   role?: string;
   occupation?: string;
+  /** profiles/*.json names, picked by Claude in set_profile or ticked in the TUI. */
+  role_group?: string[];
+  /** The user asked for no unprompted suggestions. Read by hooks/ too. */
+  quiet?: boolean;
   languages?: string[];
   ides?: string[];
   tools?: string[];

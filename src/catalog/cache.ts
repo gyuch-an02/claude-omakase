@@ -1,4 +1,6 @@
 // Catalog loader. Strategy:
+//   0. A published or cached catalog older than the one bundled with this version
+//      never wins: right after a release the bundled one can be the newest.
 //   1. A cached copy under ~/.cache/claude-omakase/catalog.json newer than the
 //      TTL → use it (so a remote is fetched at most once per TTL, not per call).
 //   2. Else if CLAUDE_OMAKASE_CATALOG_URL is set → fetch it and cache it. The
@@ -13,7 +15,7 @@
 // This is still "serve a pre-built, CI-gated catalog" — never a live scrape of
 // upstream sources from the user's machine.
 
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, utimesSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { bundledCatalogPath, omakaseCacheDir } from "../paths.js";
@@ -39,18 +41,16 @@ let memCache: { path: string; mtimeMs: number; size: number; catalog: Catalog } 
 
 // Public loader: always returns a sanitized catalog so scraped-tag pollution
 // (HTML fragments, markup punctuation) never reaches search/recommend.
-export async function load(): Promise<Catalog> {
-  return loadRaw();
-}
-
-async function loadRaw(): Promise<Catalog> {
-  const cached = readFreshCache();
-  if (cached) return cached;
-
+// `save: false` leaves the disk alone, for commands that promise to change nothing.
+export async function load({ save = true }: { save?: boolean } = {}): Promise<Catalog> {
   const remote = remoteUrl();
+  const cached = readFreshCache();
+  // Without a remote the cache expires within hours and the comparison below takes over.
+  if (cached && !(remote && generatedAt(cached) < bundledGeneratedAt())) return cached;
+
   if (remote) {
     try {
-      return await loadRemote(remote);
+      return await loadRemoteOnce(remote, save);
     } catch (e) {
       console.error(
         `catalog: remote fetch failed, falling back to local catalog: ${(e as Error).message}`
@@ -61,8 +61,9 @@ async function loadRaw(): Promise<Catalog> {
   const bundled = readBundled();
   // Offline with an expired cache: a previously fetched catalog may be newer
   // than the one bundled at publish time (or older, right after an upgrade).
-  const stale = remote && existsSync(cachePath()) ? readCatalogFile(cachePath()) : null;
-  if (stale && (!bundled || String(stale.generated_at) > String(bundled.generated_at))) {
+  // Also without a remote: writing the bundled copy over a newer cache would undo a refresh.
+  const stale = existsSync(cachePath()) ? readCatalogFile(cachePath()) : null;
+  if (stale && (!bundled || generatedAt(stale) >= generatedAt(bundled))) {
     return stale;
   }
   if (bundled) {
@@ -71,7 +72,7 @@ async function loadRaw(): Promise<Catalog> {
     // relative to their own install dir — they can't see this package's
     // bundled file. Best-effort: serving the catalog never fails over a cache
     // write.
-    try {
+    if (save) try {
       // After a failed remote fetch, write it already-expired so the remote is
       // retried on the next call instead of being masked for a whole TTL.
       await writeCache(bundled, { expired: Boolean(remote) });
@@ -109,11 +110,71 @@ async function loadRaw(): Promise<Catalog> {
     generated_at: new Date().toISOString(),
     entries,
   };
-  await writeCache(catalog);
+  if (save) await writeCache(catalog);
   return sanitizeCatalog(catalog);
 }
 
-async function loadRemote(url: string): Promise<Catalog> {
+function generatedAt(catalog: Catalog): number {
+  return Date.parse(catalog.generated_at) || 0;
+}
+
+// Read from the first bytes: parsing the whole 12 MB file on every call would be slow.
+function bundledGeneratedAt(): number {
+  try {
+    const fd = openSync(bundledCatalogPath(), "r");
+    try {
+      const head = Buffer.alloc(200);
+      readSync(fd, head, 0, head.length, 0);
+      return Date.parse(/"generated_at":\s*"([^"]+)"/.exec(head.toString("utf8"))?.[1] ?? "") || 0;
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return 0; // no bundled catalog
+  }
+}
+
+// One download at a time, and after a failure none for a while: on a slow or dead
+// network every tool call used to wait out the full 15 s timeout.
+const REMOTE_RETRY_MS = 5 * 60 * 1000;
+let remoteTry: { key: string; at: number; result: Promise<Catalog> } | null = null;
+
+const REMOTE_WAIT_MS = 4000;
+
+// Wait a few seconds, then answer from the local copy: the download goes on and the
+// next call finds it in the cache.
+async function loadRemoteOnce(url: string, save: boolean): Promise<Catalog> {
+  const { at, result } = startRemote(url, save);
+  if (!readBundled()) return result;
+  let timer: NodeJS.Timeout | undefined;
+  const slow = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("still downloading; the next search will use it")),
+      Math.max(0, at + REMOTE_WAIT_MS - Date.now())
+    );
+  });
+  try {
+    return await Promise.race([result, slow]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function startRemote(url: string, save: boolean): { at: number; result: Promise<Catalog> } {
+  const key = `${url} ${cachePath()} ${save}`;
+  if (remoteTry?.key === key && Date.now() - remoteTry.at < REMOTE_RETRY_MS) return remoteTry;
+  const attempt = { key, at: Date.now(), result: loadRemote(url, save) };
+  remoteTry = attempt;
+  attempt.result.then(
+    () => {
+      if (remoteTry === attempt) remoteTry = null; // the cache file serves it from here
+    },
+    () => {} // reported by the caller; the rejection stays cached until the retry time
+  );
+  return attempt;
+}
+
+async function loadRemote(url: string, save: boolean): Promise<Catalog> {
   // Timeout so a hung remote can't stall the serving path — the loader's catch
   // logs and falls through to the cached/bundled catalog instead.
   const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
@@ -126,14 +187,16 @@ async function loadRemote(url: string): Promise<Catalog> {
   }
   // An empty or gutted remote would otherwise be cached and served for a whole
   // TTL. The publish step refuses <500 entries; mirror that guard here.
-  const bundledCount = readBundled()?.entries.length ?? 0;
+  const bundled = readBundled();
+  const bundledCount = bundled?.entries.length ?? 0;
   if (catalog.entries.length === 0 || catalog.entries.length < bundledCount / 2) {
     throw new Error(
       `catalog fetch ${url}: only ${catalog.entries.length} valid entries (bundled has ${bundledCount}); refusing`
     );
   }
-  await writeCache(catalog);
-  return sanitizeCatalog(catalog);
+  const newest = bundled && generatedAt(bundled) > generatedAt(catalog) ? bundled : catalog;
+  if (save) await writeCache(newest);
+  return newest === bundled ? bundled : sanitizeCatalog(catalog);
 }
 
 function readFreshCache(): Catalog | null {
@@ -188,7 +251,11 @@ function normalizeCatalog(x: unknown): Catalog | null {
       typeof e === "object" &&
       e !== null &&
       typeof (e as { id?: unknown }).id === "string" &&
-      typeof (e as { name?: unknown }).name === "string"
+      typeof (e as { name?: unknown }).name === "string" &&
+      typeof (e as { description?: unknown }).description === "string" &&
+      Array.isArray((e as { tags?: unknown }).tags) &&
+      typeof (e as { install?: unknown }).install === "object" &&
+      (e as { install?: unknown }).install !== null
   );
   return { ...x, entries };
 }

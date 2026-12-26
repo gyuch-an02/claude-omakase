@@ -1,0 +1,51 @@
+{
+  "role": "customer-support",
+  "label": "Customer support · 고객 응대",
+  "match": [
+    "customer support",
+    "customer service",
+    "customer success",
+    "customer success manager",
+    "support agent",
+    "support specialist",
+    "call center",
+    "help desk",
+    "고객지원",
+    "고객 지원",
+    "고객상담",
+    "고객 상담",
+    "고객센터",
+    "고객 센터",
+    "고객 응대",
+    "고객응대",
+    "콜센터",
+    "상담원",
+    "cs팀",
+    "cs 담당",
+    "cs 매니저"
+  ],
+  "recommend": [
+    "anthropics-knowledge-work-plugins-customer-support-skills-draft-response",
+    "anthropics-knowledge-work-plugins-customer-support-skills-ticket-triage",
+    "anthropics-knowledge-work-plugins-customer-support-skills-kb-article"
+  ],
+  "skip": [
+    "quick-review",
+    "write-a-skill"
+  ],
+  "titles": {
+    "anthropics-knowledge-work-plugins-customer-support-skills-draft-response": "Reply to a customer · 고객 답변 쓰기",
+    "anthropics-knowledge-work-plugins-customer-support-skills-ticket-triage": "Sort support requests · 고객 문의 분류",
+    "anthropics-knowledge-work-plugins-customer-support-skills-kb-article": "Write a help article · 도움말 쓰기"
+  },
+  "evidence": [
+    {
+      "match": [
+        "customer support",
+        "customer service"
+      ],
+      "source": "https://github.com/anthropics/knowledge-work-plugins",
+      "note": "Anthropic's support skills draft replies, sort tickets and write help articles from pasted text."
+    }
+  ]
+}

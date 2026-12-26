@@ -7,6 +7,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { signatures, stripQuotedBodies, buildNote } from "./omakase-repetition.mjs";
 
+// Spawned hooks inherit the environment; a developer's own paths must not leak in.
+for (const k of ["CLAUDE_CONFIG_DIR", "CLAUDE_OMAKASE_SKILLS_DIR", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"]) {
+  delete process.env[k];
+}
+
 const HOOK = fileURLToPath(new URL("./omakase-repetition.mjs", import.meta.url));
 
 // --- Regression: trigger extraction (reported by a real user, BISLian) ---

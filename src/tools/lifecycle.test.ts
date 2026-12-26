@@ -1,12 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { handle as uninstall, uninstallSkillInput } from "./uninstall-skill.js";
 import { handle as doctor } from "./doctor.js";
 import { handle as update } from "./update-skill.js";
+import { handle as install } from "./install-skill.js";
 import type { Entry } from "../types.js";
 
 test("uninstall_skill: removes the skill dir and receipt, then is idempotent", async (t) => {
@@ -279,3 +280,158 @@ async function isolate(t: Parameters<typeof test>[1], entries: Entry[]): Promise
 
   return { skillsDir: join(root, "skills"), receiptsDir: join(root, "data", "claude-omakase", "installed") };
 }
+
+const demo: Entry = {
+  id: "demo",
+  name: "Demo",
+  type: "claude_code_skill",
+  description: "d",
+  tags: [],
+  verified: false,
+  author: { name: "Test" },
+  install: { skill_files: [{ source: "https://example.com/demo/SKILL.md", target: "SKILL.md" }] },
+  source: { adapter: "test" },
+};
+const serve = (t: Parameters<typeof test>[1], body: string): void => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => new Response(body);
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+};
+const V1 = "---\ndescription: v1\n---\n";
+const V2 = "---\ndescription: v2\n---\n";
+
+test("update_skill: keeps the user's edits unless forced, and then saves a copy", async (t) => {
+  const env = await isolate(t, [demo]);
+  const md = join(env.skillsDir, "demo", "SKILL.md");
+  serve(t, V1);
+  await install({ id: "demo", force: false, inputs: {} });
+  const again = await update({ id: "demo" });
+  assert.equal(again.updated, false);
+  assert.match(again.message, /already up to date/);
+
+  await writeFile(md, V1 + "my own line\n", "utf8");
+  await writeFile(join(env.skillsDir, "demo", "notes.md"), "mine", "utf8");
+  serve(t, V2);
+  await assert.rejects(update({ id: "demo" }), /You changed 2 file\(s\) in demo: SKILL\.md, notes\.md/);
+  assert.match(await readFile(md, "utf8"), /my own line/);
+
+  const forced = await update({ id: "demo", force: true });
+  assert.equal(await readFile(md, "utf8"), V2);
+  assert.match(await readFile(join(forced.backup_dir!, "SKILL.md"), "utf8"), /my own line/);
+  assert.equal(await readFile(join(forced.backup_dir!, "notes.md"), "utf8"), "mine");
+  assert.equal(forced.backup_dir!.startsWith(env.skillsDir), false, "Claude must not load the copy as a skill");
+});
+
+test("update_skill: a receipt without hashes (0.10 and older) or a damaged one asks first, then saves a copy", async (t) => {
+  const env = await isolate(t, [demo]);
+  serve(t, V2);
+  await mkdir(join(env.skillsDir, "demo"), { recursive: true });
+  await mkdir(env.receiptsDir, { recursive: true });
+  for (const receipt of ['{"id":"demo"}', "null", "{bad"]) {
+    await writeFile(join(env.skillsDir, "demo", "SKILL.md"), V1, "utf8");
+    await writeFile(join(env.receiptsDir, "demo.json"), receipt, "utf8");
+    await assert.rejects(update({ id: "demo" }), /can't tell whether you edited/, receipt);
+    assert.equal(await readFile(join(env.skillsDir, "demo", "SKILL.md"), "utf8"), V1, receipt);
+    const res = await update({ id: "demo", force: true });
+    assert.equal(await readFile(join(res.backup_dir!, "SKILL.md"), "utf8"), V1, receipt);
+  }
+});
+
+test("install and uninstall with force save the user's own skill; an untouched one is just removed", async (t) => {
+  const env = await isolate(t, [demo]);
+  const dir = join(env.skillsDir, "demo");
+  serve(t, V1);
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "SKILL.md"), "mine", "utf8");
+  await assert.rejects(install({ id: "demo", force: false, inputs: {} }), /already exists/);
+  const res = await install({ id: "demo", force: true, inputs: {} });
+  assert.equal(await readFile(join(res.backup_dir!, "SKILL.md"), "utf8"), "mine");
+  assert.doesNotMatch(res.summary + res.next_step, /next session/);
+  assert.equal((await uninstall({ id: "demo" })).backup_dir, undefined);
+
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "SKILL.md"), "mine", "utf8");
+  const removed = await uninstall({ id: "demo", force: true });
+  assert.equal(await readFile(join(removed.backup_dir!, "SKILL.md"), "utf8"), "mine");
+});
+
+test("doctor_skills: SKILL.md pointing to absent files is incomplete, one stray path is not", async (t) => {
+  const env = await isolate(t, []);
+  await mkdir(env.receiptsDir, { recursive: true });
+  const put = async (id: string, body: string) => {
+    await mkdir(join(env.skillsDir, id), { recursive: true });
+    await writeFile(join(env.skillsDir, id, "SKILL.md"), `---\ndescription: d\n---\n${body}\n`, "utf8");
+    await writeFile(join(env.receiptsDir, `${id}.json`), JSON.stringify({ id, entry_snapshot: { install: { skill_files: [null] } } }), "utf8");
+  };
+  await put("gutted", "Read `references/a.md` and run `scripts/b.py`.");
+  await put("stray", "Save the clip as assets/x.mp4.");
+  await put("other-skill", "Read the other skill's `references/a.md` and its `references/b.md`.");
+  const res = await doctor();
+  const by = new Map(res.skills.map((s) => [s.id, s]));
+  assert.equal(by.get("gutted")?.status, "incomplete");
+  assert.deepEqual(by.get("gutted")?.missing_files, ["references/a.md", "scripts/b.py"]);
+  assert.equal(by.get("stray")?.status, "healthy");
+  assert.equal(by.get("other-skill")?.status, "healthy");
+  assert.equal(res.incomplete, 1);
+});
+
+test("update_skill: nothing new upstream leaves the folder alone; a deleted file is put back", async (t) => {
+  const env = await isolate(t, [demo]);
+  serve(t, V1);
+  await install({ id: "demo", force: false, inputs: {} });
+  const dir = join(env.skillsDir, "demo");
+  await mkdir(join(dir, "node_modules", "x"), { recursive: true });
+  await writeFile(join(dir, "node_modules", "x", "index.js"), "1", "utf8");
+  const same = await update({ id: "demo" });
+  assert.equal(same.updated, false);
+  assert.equal(existsSync(join(dir, "node_modules", "x", "index.js")), true);
+
+  await rm(join(dir, "SKILL.md"));
+  assert.equal((await update({ id: "demo" })).updated, true);
+  assert.equal(await readFile(join(dir, "SKILL.md"), "utf8"), V1);
+});
+
+test("update_skill: when files can't be listed the error is about an update, with no partial install", async (t) => {
+  const community: Entry = {
+    ...demo,
+    install: { skill_files: [{ source: "https://raw.githubusercontent.com/o/r/HEAD/skills/demo/SKILL.md", target: "SKILL.md" }] },
+  };
+  const env = await isolate(t, [community]);
+  const original = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  globalThis.fetch = async (url) =>
+    /api\.github|codeload/.test(String(url)) ? new Response("{}", { status: 403 }) : new Response(V1);
+  await install({ id: "demo", force: false, partial: true, inputs: {} });
+  await assert.rejects(update({ id: "demo" }), (e: Error) => {
+    assert.match(e.message, /was not updated.*Your installed copy was not changed/);
+    assert.doesNotMatch(e.message, /not installed|partial/);
+    return true;
+  });
+  assert.equal(await readFile(join(env.skillsDir, "demo", "SKILL.md"), "utf8"), V1);
+});
+
+test("a backup keeps its links working after the original folder is gone", { skip: process.platform === "win32" }, async (t) => {
+  const env = await isolate(t, []);
+  const dir = join(env.skillsDir, "mine");
+  await mkdir(join(dir, "sub"), { recursive: true });
+  await writeFile(join(env.skillsDir, "shared.md"), "shared", "utf8");
+  await writeFile(join(dir, "SKILL.md"), "mine", "utf8");
+  await symlink("../SKILL.md", join(dir, "sub", "inside"));
+  await symlink(join(await realpath(dir), "SKILL.md"), join(dir, "absolute-inside"));
+  await symlink("../../shared.md", join(dir, "sub", "outside"));
+  const { backup_dir } = await uninstall({ id: "mine", force: true });
+  assert.equal(await readFile(join(backup_dir!, "sub", "inside"), "utf8"), "mine");
+  assert.equal(await readFile(join(backup_dir!, "absolute-inside"), "utf8"), "mine");
+  assert.equal(await readFile(join(backup_dir!, "sub", "outside"), "utf8"), "shared");
+
+  // The skill itself is a relative link, as "npx skills add" makes them.
+  await mkdir(join(env.skillsDir, "..", "store"), { recursive: true });
+  await writeFile(join(env.skillsDir, "..", "store", "SKILL.md"), "linked", "utf8");
+  await symlink("../store", join(env.skillsDir, "linked"));
+  const linked = await uninstall({ id: "linked", force: true });
+  assert.equal(await readFile(join(linked.backup_dir!, "SKILL.md"), "utf8"), "linked");
+});

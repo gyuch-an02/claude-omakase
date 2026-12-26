@@ -1,5 +1,6 @@
 {
   "role": "researcher",
+  "label": "Research and papers · 연구, 논문",
   "match": [
     "researcher",
     "phd",
@@ -11,13 +12,32 @@
     "reproducible research",
     "연구",
     "대학원생",
-    "교수"
+    "교수",
+    "research scientist",
+    "biologist",
+    "chemist",
+    "physicist",
+    "psychologist",
+    "economist",
+    "연구원",
+    "과학자",
+    "박사",
+    "석사",
+    "포닥",
+    "논문"
   ],
   "recommend": [
     "k-dense-ai-scientific-agent-skills-skills-paper-lookup-skill-md",
     "bytedance-deer-flow-skills-public-academic-paper-review-skill-md",
-    "jupyter-notebook"
+    "anthropics-knowledge-work-plugins-data-skills-data-visualization-skill-md"
   ],
+  "skip": [
+    "quick-review"
+  ],
+  "titles": {
+    "k-dense-ai-scientific-agent-skills-skills-paper-lookup-skill-md": "Find papers · 논문 찾기",
+    "bytedance-deer-flow-skills-public-academic-paper-review-skill-md": "Review a paper · 논문 검토"
+  },
   "evidence": [
     {
       "match": [

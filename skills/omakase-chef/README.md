@@ -1,25 +1,22 @@
 # omakase-chef (bundled skill)
 
-This directory ships **inside the `claude-omakase` npm package**. When a user runs `install.sh`, the `SKILL.md` here is copied into `~/.claude/skills/omakase-chef/` so that every fresh Claude session loads the behavior.
+`SKILL.md` here tells Claude **when to offer a skill and how**. The MCP server only answers when it is called; this file is what makes Claude act.
 
-`SKILL.md` is the soul of the product — it tells Claude **when to propose skills proactively**. Without it, the `omakase` MCP server is just a registry that needs to be asked. With it, Claude becomes the chef.
+It ships two ways:
+
+- **Plugin:** Claude Code loads it from `skills/omakase-chef/`.
+- **Manual install:** `claude-omakase-install` (or `install.sh`) copies it to `~/.claude/skills/omakase-chef/`.
 
 ## Editing the chef
 
-Changes here ship to all users on their next `npm install -g claude-omakase` (or `install.sh` re-run). Treat it like product copy:
+Users get changes with the next plugin update or when they run the installer again. Treat it like product copy:
 
-- Bias toward concrete examples over abstract guidance — LLMs follow examples better than rules.
-- Each rule should answer "when does Claude do this?" with a concrete trigger.
-- If a phrasing change is non-obvious (e.g. "say it like X, not Y"), include a short rationale comment.
-- Keep both Korean and English examples — the product targets both audiences.
+- The `description` decides when the skill loads. Claude Code ignores a `triggers` field, so phrases belong in the description, in English and Korean.
+- Prefer a concrete example over an abstract rule.
+- Every tool, field and `mode` it names must exist in `src/tools/`. Check when either side changes.
+- Claude also follows the `next_step` text each tool returns and the notes from `hooks/engine.mjs`, often without loading this file. Keep the three in agreement.
+- Keep it short. Cut a line for each one you add.
 
-## Why a skill and not a system prompt?
+## Why a skill
 
-We don't control Claude Desktop's system prompt. Skills are the supported extension point:
-
-- Loaded automatically from `~/.claude/skills/*/SKILL.md` on each session.
-- Visible to the user (they can `cat` it and audit what we're telling Claude to do).
-- Removable (delete the directory).
-- Per-user (no global injection).
-
-This means **the user is always in the loop**. They can read exactly what behavior we've defined and edit it themselves.
+Users can read it, edit it and delete it. It adds nothing hidden to the session.

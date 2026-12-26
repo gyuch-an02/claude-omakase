@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // End-to-end MCP contract test: spawn the BUILT server exactly as `npx
@@ -110,3 +112,25 @@ async function collectUntil(
     await new Promise((r) => setTimeout(r, 50));
   }
 }
+
+test("a user who turned suggestions off: a new session's instructions say so", async (t) => {
+  const config = mkdtempSync(join(tmpdir(), "omk-quiet-"));
+  t.after(() => rmSync(config, { recursive: true, force: true }));
+  mkdirSync(join(config, "claude-omakase"));
+  const instructions = async (): Promise<string> => {
+    const child = spawn(process.execPath, [SERVER], { stdio: ["pipe", "pipe", "ignore"], env: { ...process.env, XDG_CONFIG_HOME: config } });
+    try {
+      const chunks: string[] = [];
+      child.stdout.on("data", (d) => chunks.push(d.toString("utf8")));
+      child.stdin.write(
+        JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "probe", version: "1" } } }) + "\n"
+      );
+      return JSON.stringify(await collectUntil(chunks, (msgs) => msgs.some((m) => m.id === 1), 8000));
+    } finally {
+      child.kill("SIGKILL");
+    }
+  };
+  assert.doesNotMatch(await instructions(), /suggestions OFF/);
+  writeFileSync(join(config, "claude-omakase", "profile.json"), '{"quiet":true}');
+  assert.match(await instructions(), /suggestions OFF/);
+});

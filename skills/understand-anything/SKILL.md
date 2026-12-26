@@ -1,30 +1,25 @@
 ---
 name: understand-anything
-description: Deeply explain any code, concept, system, or error in a way that builds genuine understanding. Use when user wants to understand something rather than just fix it.
-triggers: ["explain this", "help me understand", "how does this work", "what does this mean", "walk me through"]
+description: Explains something so the user really understands it, starting from why it matters, for any subject such as a concept, document, error, piece of code or system. Use when the user says "explain this", "help me understand", "how does this work", "what does this mean", "walk me through it", "이해가 안 돼", "쉽게 설명해줘" or "이게 무슨 뜻이야".
 ---
 
 # Understand Anything
 
-When the user wants to understand something — code, a concept, an error, a system — go deep.
+Help the user understand something: an idea, a contract clause, a lab result, an error message, a codebase.
 
-## Process
+## How
 
-1. **Identify what to explain**: the specific thing the user is confused about.
-2. **Find the right level**: ask one clarifying question if needed — "Do you want the 30-second version or the full picture?"
-3. **Explain bottom-up**: start with the core intuition (one sentence), then build up. Use analogies from domains the user knows.
-4. **Show, don't tell**: for code, annotate key lines. For systems, sketch the flow in ASCII if it helps.
-5. **Check understanding**: end with "Does that track? What's still fuzzy?"
+1. **Find what they are stuck on.** Read the file, page or code they mean. If you cannot tell how much they already know, ask one short question. Otherwise start.
+2. **Say the main idea in one sentence**, in everyday words.
+3. **Say why it exists or matters**, then how it works, one step at a time.
+4. **Use a concrete example** with real numbers, names or lines from their own material. Compare it to something they know when that helps, and say where the comparison stops being true.
+5. **Point out the part people usually get wrong.**
+6. **End with one short question** that shows whether it landed, or offer to go deeper into one named part.
 
-## What makes a good explanation
+## Rules
 
-- Lead with WHY before HOW
-- Use concrete examples, not abstract definitions
-- Name the thing the user was confused about explicitly
-- Acknowledge what's genuinely tricky about it
-
-## Don't
-
-- Don't paste documentation verbatim
-- Don't explain things the user clearly already knows
-- Don't stop at the surface — go one level deeper than they asked
+- Write in the user's language and explain each technical term the first time you use it.
+- Match the length to the question. A one-line question gets a few short paragraphs.
+- Separate what the source says from what you infer, and say when you are not sure.
+- For health, legal or money questions, explain the general meaning and say what only their own professional can judge.
+- Do not paste long passages from documentation. Explain them.

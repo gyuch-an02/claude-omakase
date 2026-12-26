@@ -6,6 +6,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// Spawned hooks inherit the environment; a developer's own paths must not leak in.
+for (const k of ["CLAUDE_CONFIG_DIR", "CLAUDE_OMAKASE_SKILLS_DIR", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"]) {
+  delete process.env[k];
+}
+
 const HOOK = fileURLToPath(new URL("./omakase-session-start.mjs", import.meta.url));
 
 // Run the hook as a subprocess (it reads stdin, writes stdout) with an isolated
@@ -32,6 +37,18 @@ test("fires on a fresh startup and injects SessionStart onboarding context", () 
   assert.equal(json.hookSpecificOutput.hookEventName, "SessionStart");
   assert.match(json.hookSpecificOutput.additionalContext, /list_installed_skills/);
   assert.match(json.hookSpecificOutput.additionalContext, /starter pack/i);
+});
+
+test("does not ask for the user's work again when it was ticked in the TUI", () => {
+  const home = freshHome();
+  const config = join(home, ".config", "claude-omakase");
+  mkdirSync(config, { recursive: true });
+  const env = { HOME: home, OMAKASE_SESSION_COOLDOWN_HOURS: "0" };
+  assert.match(run({ session_id: "s1", source: "startup" }, env), /set_profile/);
+  writeFileSync(join(config, "profile.json"), '{"role_group":["legal"]}');
+  const out = run({ session_id: "s2", source: "startup" }, env);
+  assert.match(out, /list_installed_skills/);
+  assert.doesNotMatch(out, /set_profile/);
 });
 
 test("stays silent on resume and compact (continuation, not a fresh start)", () => {
@@ -106,6 +123,9 @@ test("suggests pruning stale unused skills when starter pack is complete", () =>
     JSON.stringify({ id: "orphan-skill", installed_at: fortyFiveDaysAgo }),
     "utf8"
   );
+
+  // Onboarding is answered, so only pruning can speak.
+  writeFileSync(join(home, ".local", "share", "claude-omakase", "onboarding.json"), '{"answered":true}');
 
   // Usage tracking has been running for 60 days (some other skill was used then).
   const stateDir = join(home, ".claude", "omakase-state");

@@ -244,6 +244,29 @@ export function stripSeedQueryTerms(entries, seedQueries) {
 }
 
 /**
+ * Everything that removes entries, in the one safe order: unwanted copies go before duplicates are
+ * merged. The other way round, a test fixture with more stars replaced the real skill and was then dropped.
+ */
+export function cleanEntries(entries, blockedRepos, previousIds) {
+  return dedupeEntries(dropTestFixtures(dropBlockedRepos(entries, blockedRepos)), previousIds);
+}
+
+/**
+ * Drop skills that are another project's test data (found under tests/, fixtures/, evals/…/files/):
+ * sample inputs, some deliberately hostile. One with installs on skills.sh is a real skill.
+ */
+const TEST_FIXTURE_RE =
+  /(?:^|\/)(?:(?:tests?|__tests__|test-?data|(?:test-)?fixtures?|__fixtures__)\/|evals\/(?:.*\/)?(?:files|fixtures|environment)\/)/;
+export function dropTestFixtures(entries) {
+  return entries.filter((e) => {
+    if (e.verified || e.installs > 0) return true;
+    // owner/repo/dir…/<skill>: a skill that is itself called "test" is fine, one kept under tests/ is not.
+    const parents = (repoPathKey(e.install?.skill_files?.[0]?.source) ?? "").split("/").slice(2, -2).join("/") + "/";
+    return !TEST_FIXTURE_RE.test(parents);
+  });
+}
+
+/**
  * Drop every entry whose skill files come from a blocked repo or repo path
  * (handpicked/blocked-repos.json: "owner/repo" or "owner/repo/sub/dir"):
  * leaked vendor prompts, scanner test fixtures, …

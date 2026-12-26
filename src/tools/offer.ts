@@ -1,9 +1,15 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { z } from "zod";
 import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { load as loadCatalog } from "../catalog/cache.js";
 import { handle as installSkill } from "./install-skill.js";
 import { willMirrorDirectory } from "../installer/code-skills.js";
 import * as blocklist from "../blocklist.js";
+import * as profileLib from "../profile.js";
+import { isSnoozed, snooze } from "../snooze.js";
+import { clip, summary } from "../catalog/render.js";
+import { claudeCodeSkillsDir } from "../paths.js";
 import type { Entry } from "../types.js";
 
 export const offerSkillInput = z.object({
@@ -29,8 +35,9 @@ Behavior:
     text and call this tool again with \`decision\` set.
   - "install" → installs the skill. "never" → adds it to a local block list so it
     is never recommended again (excluded from find_skill and recommend_skills).
-    "not_now" → does nothing this time.
-  - Already-blocked ids return mode "already-declined" without prompting.`;
+    "not_now" → nothing is installed, and the skill is not offered again for a week.
+  - Already-blocked ids return mode "already-declined", installed ones "already-installed", without prompting.
+    So do skills passed on this week ("snoozed") and users who turned suggestions off ("quiet"), unless decision is set.`;
 
 export async function handle(args: z.infer<typeof offerSkillInput>, server: Server) {
   const catalog = await loadCatalog();
@@ -45,11 +52,30 @@ export async function handle(args: z.infer<typeof offerSkillInput>, server: Serv
     };
   }
 
+  if (existsSync(join(claudeCodeSkillsDir(), entry.id, "SKILL.md"))) {
+    return {
+      mode: "already-installed" as const,
+      id: entry.id,
+      next_step: "The user already has this skill. Don't offer it; use it for their task.",
+    };
+  }
+
   const info = describeApproval(entry);
+  const name = clip(entry.name, 60);
 
   // Resolve the decision: explicit arg, else interactive elicitation, else ask-in-text.
   let decision = args.decision ?? null;
   if (!decision) {
+    const quiet = (await profileLib.load()).quiet;
+    if (quiet || isSnoozed(entry.id)) {
+      return {
+        mode: quiet ? ("quiet" as const) : ("snoozed" as const),
+        id: entry.id,
+        next_step:
+          `The user ${quiet ? "turned skill suggestions off" : "passed on this skill within the last week"}. Don't bring it up. ` +
+          "Only if they asked for a skill themselves, ask them in text and call offer_skill again with decision set.",
+      };
+    }
     const canElicit = Boolean(server.getClientCapabilities()?.elicitation);
     if (!canElicit) {
       return {
@@ -66,19 +92,19 @@ export async function handle(args: z.infer<typeof offerSkillInput>, server: Serv
     // explicit text fallback — never let it bubble up as an opaque tool error.
     let result: Awaited<ReturnType<Server["elicitInput"]>>;
     try {
-      const sourceNote = info.source_url ? ` Source: ${info.source_url}` : "";
       result = await server.elicitInput({
         message:
-          `Install "${entry.name}"? [${info.trust_label} | ${info.install_scope}] — ` +
-          `${clip(entry.description)}${sourceNote}`,
+          `Install "${name}"? ${summary(entry)}\n` +
+          `Source: ${info.trust_label}${info.source_url ? `, ${info.source_url}` : ""}. Adds: ${info.install_scope}.`,
         requestedSchema: {
           type: "object",
           properties: {
             choice: {
               type: "string",
-              title: entry.name,
+              title: name,
               description: "What would you like to do with this skill?",
               enum: ["install", "not_now", "never"],
+              enumNames: ["Install · 설치", "Not now · 나중에", "Never suggest this again · 다시 추천하지 않기"],
             },
           },
           required: ["choice"],
@@ -98,7 +124,15 @@ export async function handle(args: z.infer<typeof offerSkillInput>, server: Serv
       };
     }
     if (result.action !== "accept" || !result.content) {
-      return { mode: "dismissed" as const, id: entry.id, next_step: "Picker dismissed. Don't install; move on." };
+      snooze(entry.id);
+      return {
+        mode: "dismissed" as const,
+        id: entry.id,
+        next_step:
+          result.action === "cancel"
+            ? `The picker closed without an answer. Don't install. If the user asked for a skill themselves, name "${name}" in one sentence (what it does, ${info.trust_label}) and say they can ask you to install it. Otherwise move on.`
+            : "The user said no. Don't install; move on.",
+      };
     }
     const choice = result.content["choice"];
     decision = choice === "install" || choice === "never" ? choice : "not_now";
@@ -123,28 +157,29 @@ export async function handle(args: z.infer<typeof offerSkillInput>, server: Serv
       next_step: `Recorded — "${entry.name}" won't be recommended again. Acknowledge briefly and move on.`,
     };
   }
+  snooze(entry.id);
   return {
     mode: "declined" as const,
     id: entry.id,
-    next_step: "User passed for now (not blocked). Move on; you may offer it again later.",
+    next_step: "User passed for now (not blocked). Move on; don't offer it again this week.",
   };
 }
 
 export function trustLabel(entry: Entry): string {
   return entry.verified
-    ? "human-verified"
+    ? "checked by a person"
     : entry.source_trust === "official"
-      ? "official-source (not human-audited)"
-      : "community (unverified)";
+      ? "from an official source, not checked by a person"
+      : "made by the community, not checked by a person";
 }
 
 function describeApproval(entry: Entry) {
   const declaredCount = entry.install.skill_files?.length ?? 0;
   const installScope = willMirrorDirectory(entry)
-    ? "whole-directory mirror (GitHub subdirectory, scripts & references included)"
+    ? "the skill's whole folder (instructions, scripts and other files)"
     : declaredCount <= 1
-      ? "single file (SKILL.md)"
-      : `${declaredCount} declared files`;
+      ? "one text file (SKILL.md)"
+      : `${declaredCount} files`;
   const sourceUrl =
     entry.homepage ?? entry.source.origin ?? entry.install.skill_files?.[0]?.source ?? null;
 
@@ -157,9 +192,4 @@ function describeApproval(entry: Entry) {
     install_scope: installScope,
     source_url: sourceUrl,
   };
-}
-
-function clip(text: string, max = 100): string {
-  const s = text.replace(/\s+/g, " ").trim();
-  return s.length <= max ? s : s.slice(0, max - 1).trimEnd() + "…";
 }

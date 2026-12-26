@@ -28,6 +28,7 @@ import * as listInstalled from "./tools/list-installed.js";
 import * as installSkill from "./tools/install-skill.js";
 import * as recommend from "./tools/recommend.js";
 import * as setProfile from "./tools/set-profile.js";
+import * as profileLib from "./profile.js";
 import * as proposeNewSkill from "./tools/propose-new-skill.js";
 import * as uninstallSkill from "./tools/uninstall-skill.js";
 import * as updateSkill from "./tools/update-skill.js";
@@ -40,11 +41,19 @@ import { setQueryLogSession } from "./query-log.js";
 
 const SERVER_INSTRUCTIONS = [
   "Claude Omakase is a proactive skill curator (observe -> pick one -> ask first -> install on approval).",
-  "Silence is the default: offer at most ONE skill per session, only when it clearly fits the user's current task, and never install without explicit user approval.",
+  "Silence is the default: offer ONE skill at a time, only when it clearly fits the user's current task, and never install without explicit user approval. Speak the user's language and skip tool names and jargon.",
   "When starting a fresh session in a client without CLI hooks, call list_installed_skills once and follow its next_step field for starter-pack onboarding.",
+  "That onboarding is two steps: set_profile, then recommend_skills with no context. If the user already said what they do (\"I'm a nurse\"), save it and go straight on to recommend_skills in the same turn; if set_profile called with no fields shows no saved role, ask one short question, wait, save the answer, then recommend.",
+  "If recommend_skills says to stay quiet, say nothing about skills. If the user asks to stop suggestions, call set_profile with quiet: true and tell them they can ask to turn suggestions back on.",
+  "Privacy, when asked: Omakase itself never sends the user's files, messages or profile anywhere; it only downloads its public catalog and the skills they approve, and checks that packages named in a newly drafted skill exist. What they share with Claude still goes to Claude, and a third-party skill may go online when used.",
+  "Answer in plain language first and give technical detail on request.",
   "When install_skill or doctor_skills reports missing_requirements or setup_hints, present the exact setup commands to the user before proceeding.",
   "When the user asks whether their installed skills are safe, risky or healthy, call doctor_skills first: it reads every file of every personal skill and returns the lines to look at (scan.findings).",
 ].join(" ");
+// Hooks go silent in quiet mode, so this is where a new session learns of it.
+const QUIET_INSTRUCTIONS =
+  " The user has turned skill suggestions OFF. Unless they ask for a skill themselves, do not offer to find, install or write one, not even as a closing remark.";
+
 interface Tool {
   name: string;
   description: string;
@@ -83,7 +92,7 @@ async function main(): Promise<void> {
   setQueryLogSession(serverSessionId);
   const server = new Server(
     { name: "claude-omakase", version: packageVersion() },
-    { capabilities: { tools: {}, prompts: {} }, instructions: SERVER_INSTRUCTIONS }
+    { capabilities: { tools: {}, prompts: {} }, instructions: SERVER_INSTRUCTIONS + ((await profileLib.load()).quiet ? QUIET_INSTRUCTIONS : "") }
   );
 
   const tools: Tool[] = [
@@ -240,7 +249,7 @@ async function main(): Promise<void> {
         "Review the Claude Omakase skill health report below. " +
         "Separately summarize: (1) any `broken` skills (missing/empty SKILL.md) and how to reinstall them, " +
         "and skip `unmanaged` skills (the user's own, not installed by Omakase) unless asked, " +
-        "and (2) any `needs_setup` skills with their exact `setup_hints` commands. " +
+        "(2) any `incomplete` skills (their SKILL.md points to files that are absent), and (3) any `needs_setup` skills with their exact `setup_hints` commands. " +
         "If all skills are healthy, confirm concisely in one sentence.\n\n" +
         "```json\n" +
         JSON.stringify(res, null, 2) +
@@ -353,32 +362,37 @@ function isEntrypoint(): boolean {
 }
 
 // Only boot when run as the entrypoint, so the module can be imported (e.g. by
-// tests) without starting a transport. A `tui`/`manage` subcommand launches the
-// interactive skill manager instead of the stdio MCP server, so the human CLI
-// (`npx claude-omakase tui`) and the agent share one binary.
+// tests) without starting a transport. An MCP client spawns it with no arguments
+// over pipes and gets the server; a person gets the commands in src/cli/args.ts.
 if (isEntrypoint()) {
-  const subcommand = process.argv[2];
-  if (subcommand === "tui" || subcommand === "manage") {
-    import("./cli/tui.js")
-      .then((m) => m.runTui())
-      .catch((e) => {
-        console.error(e);
-        process.exit(1);
-      });
-  } else if (subcommand === "check") {
-    import("./cli/check.js")
-      .then((m) => m.runCheck())
-      .catch((e) => {
-        console.error(e);
-        process.exit(1);
-      });
+  const args = process.argv.slice(2);
+  const boot = args.length === 0 && !process.stdin.isTTY ? main : () => runCommand(args);
+  if (boot === main && process.env.OMAKASE_DEBUG === "true") {
+    console.error("[DEBUG] Starting Omakase server");
+  }
+  boot().catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}
+
+async function runCommand(args: string[]): Promise<void> {
+  const { parseArgs, USAGE } = await import("./cli/args.js");
+  if (args.length === 0) {
+    console.error(USAGE);
+    return;
+  }
+  const parsed = parseArgs(args);
+  if ("error" in parsed) {
+    console.error(`${parsed.error}\nSee all commands: npx claude-omakase help`);
+    process.exitCode = 1;
+  } else if (parsed.command === "help") {
+    console.log(USAGE);
+  } else if (parsed.command === "version") {
+    console.log(packageVersion());
+  } else if (parsed.command === "check") {
+    await (await import("./cli/check.js")).runCheck();
   } else {
-    if (process.env.OMAKASE_DEBUG === "true") {
-      console.error("[DEBUG] Starting Omakase server");
-    }
-    main().catch((e) => {
-      console.error(e);
-      process.exit(1);
-    });
+    await (await import("./cli/tui.js")).runTui();
   }
 }

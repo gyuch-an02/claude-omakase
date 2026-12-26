@@ -16,14 +16,16 @@
  *        find a matching skill (asking before install).
  *
  *   File edits — the Bash signal misses tasks that never touch the shell:
- *   repeatedly UPDATING A SPECIFIC DOC (changelog, status page, README) is a
+ *   repeatedly UPDATING A SPECIFIC DOC (changelog, report, README) is a
  *   recurring chore a skill can replace, but it shows up as Edit/Write, not a
  *   command. So edit tools produce a signature `edit:<basename>`. Crucially we
  *   count each file AT MOST ONCE PER SESSION — iterating on a file within one
  *   session is normal coding, not a habit; editing the SAME doc across several
  *   separate sessions is the real recurring-task signal. (If the host omits
  *   session_id, the signature can't accumulate past 1, so edits simply never
- *   fire — safe, no false positives.)
+ *   fire — safe, no false positives.) Source files never count: editing
+ *   server.ts in three sessions is coding. A third NEW numbered or dated doc
+ *   (quiz1.txt, quiz2.txt, quiz3.txt) counts too, as `series:quiz#.txt`.
  *
  *   NOTE: some recurring work (e.g. "summarize this PR") leaves no tool trace
  *   at all — neither a tracked command nor a file edit. That can only be caught
@@ -57,6 +59,7 @@ import {
   readStdin,
   stateDir,
   catalogPath,
+  cleanText,
   writeStateAtomic,
   nudgeAllowed,
   recordNudge,
@@ -71,6 +74,8 @@ const WINDOW_MS = Number(process.env.OMAKASE_REPETITION_WINDOW_DAYS || 14) * 24 
 const KMAX = 8; // longest multi-step workflow (in signatures) we detect
 const SEQ_CAP = 80; // cap the ordered signature stream
 const MAX_SIGS = 800; // cap distinct tracked signatures
+const MAX_EVENTS = Math.max(50, THRESHOLD); // cap timestamps per signature
+const MAX_COMMAND = 20_000; // characters of a command line worth parsing
 
 // Noise tokens: trivial commands, shell control-flow keywords, heredoc
 // delimiters. A command name must also pass the COMMAND_RE shape test below,
@@ -90,6 +95,7 @@ const SKIP = new Set([
   "xargs", "awk", "sed", "tee", "tr", "diff", "comm", "paste", "column",
   "basename", "dirname", "realpath", "readlink", "seq", "yes", "watch",
   "tar", "zip", "unzip", "gzip", "gunzip", "jq", "yq", "stat", "file", "tree",
+  "curl", "wget", "make", "sudo", "timeout", "nohup",
   "ln", "ps", "kill", "pkill", "df", "du", "free", "uname", "hostname",
 ]);
 
@@ -141,23 +147,35 @@ const COMMAND_RE = /^[a-zA-Z][a-zA-Z0-9._-]*$/;
 // Edit-family tools whose target is a file path, not a command.
 const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 
-// Files whose repeated editing is plumbing/noise, not a recurring task a skill
-// stands in for: lockfiles, and the omakase state/config this very hook writes.
+// Only documents count. Editing server.ts in three sessions is ordinary coding,
+// not a chore a skill takes over; a status page or a report is.
+const DOC_RE = /\.(md|mdx|txt|rst|adoc|org|tex|rtf|csv|tsv|docx?|xlsx?|pptx?|ipynb)$/i;
+// Document extensions that are plumbing, or Claude's own notes.
 const EDIT_SKIP = new Set([
-  "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "Cargo.lock",
-  "poetry.lock", "uv.lock", "go.sum", ".gitignore",
-  "session.json", "repetition.json", "suggest.json",
+  "requirements.txt", "CMakeLists.txt", "robots.txt", "CLAUDE.md", "MEMORY.md", "AGENTS.md",
 ]);
 
-// Build an edit signature from the tool input's file path. `edit:<basename>` so
-// updating the SAME named doc (CHANGELOG.md, status.md) recurs to a signature,
-// regardless of which dir it lives in. Returns null for noise / missing path.
-function editSignature(toolInput) {
+/**
+ * Signatures for a file edit:
+ *   edit:<basename>    the SAME named doc (CHANGELOG.md), whatever dir it lives in
+ *   series:<pattern>   a NEW numbered or dated doc (quiz1.txt, quiz2.txt -> quiz#.txt).
+ *                      Drafts (report_v2.md) and scratch files in a temp dir are not a series.
+ */
+function editSignatures(toolName, toolInput) {
   const fp = toolInput?.file_path ?? toolInput?.notebook_path;
-  if (!fp || typeof fp !== "string") return null;
-  const base = fp.split("/").pop();
-  if (!base || EDIT_SKIP.has(base)) return null;
-  return `edit:${base}`;
+  if (!fp || typeof fp !== "string") return [];
+  const base = fp.split(/[\\/]/).pop();
+  if (!DOC_RE.test(base) || EDIT_SKIP.has(base)) return [];
+  const sigs = [`edit:${base}`];
+  const stem = base.replace(DOC_RE, "");
+  const isSeries =
+    toolName === "Write" &&
+    /\d/.test(stem) &&
+    /\p{L}{2}/u.test(stem) &&
+    !/(^|[^a-z])(v|ver|version|draft|rev|final)[ ._-]?\d/i.test(stem) &&
+    !/[\\/](tmp|temp)[\\/]/i.test(fp);
+  if (isSeries) sigs.push(`series:${base.replace(/\d+/g, "#")}`);
+  return sigs;
 }
 
 /** Classify a single command segment into a coarse signature, or null. */
@@ -197,6 +215,8 @@ function classifyOne(segment) {
     const sig = `${head} ${next}`;
     return DENY_SIG.has(sig) ? null : sig;
   }
+  // `git -C dir status`: a bare "git" names no task.
+  if (MULTI.has(head)) return null;
   return DENY_SIG.has(head) ? null : head;
 }
 
@@ -233,10 +253,10 @@ function stripQuotedBodies(s) {
  * them don't fragment the line. Chained commands yield one signature per segment.
  */
 function signatures(rawCommand) {
-  if (!rawCommand) return [];
+  if (typeof rawCommand !== "string") return [];
   // Cut the heredoc body: keep only the command up to the first `<<`.
   const heredoc = rawCommand.indexOf("<<");
-  const head = heredoc >= 0 ? rawCommand.slice(0, heredoc) : rawCommand;
+  const head = rawCommand.slice(0, heredoc >= 0 ? Math.min(heredoc, MAX_COMMAND) : MAX_COMMAND);
   return stripQuotedBodies(head)
     .split(/&&|\|\||;|\||\n/)
     .map((s) => s.trim())
@@ -253,13 +273,17 @@ const SEP = "";
 // observation — the default is to keep working; act ONLY if a skill obviously
 // fits. The signature is shown so Claude can sanity-check it isn't a shell
 // fragment before doing anything.
+const shown = (sig) => cleanText(sig.slice(sig.indexOf(":") + 1)).slice(0, 80);
+
 function buildNote(payload) {
   let what;
   if (payload.kind === "composite") {
     const flow = payload.pattern.map((s) => `\`${s}\``).join(" → ");
     what = `the multi-step sequence ${flow} (${payload.reps}×)`;
   } else if (payload.pattern[0].startsWith("edit:")) {
-    what = `edits to \`${payload.pattern[0].slice("edit:".length)}\` across ${payload.reps} sessions`;
+    what = `edits to \`${shown(payload.pattern[0])}\` across ${payload.reps} sessions`;
+  } else if (payload.pattern[0].startsWith("series:")) {
+    what = `new files named like \`${shown(payload.pattern[0])}\` (${payload.reps} so far)`;
   } else {
     what = `\`${payload.pattern[0]}\`-type commands (${payload.reps}×)`;
   }
@@ -289,6 +313,15 @@ function trailingRepeats(seq, k) {
   return reps;
 }
 
+// State maps are keyed by command names, and `constructor` is a valid one: no prototype.
+// Anything that is not the expected shape is dropped, so a damaged file heals itself.
+function cleanMap(value, valid) {
+  const out = Object.create(null);
+  if (!value || typeof value !== "object") return out;
+  for (const [k, v] of Object.entries(value)) if (valid(v)) out[k] = v;
+  return out;
+}
+
 // Catalog gate: if there is no catalog to search, a nudge to call find_skill
 // would return nothing — so stay silent rather than burn a turn. Uses the shared
 // catalogPath (XDG cache first, bundled package copy second).
@@ -307,17 +340,19 @@ function loadState(file) {
   try {
     const s = JSON.parse(readFileSync(file, "utf8"));
     return {
-      events: s.events && typeof s.events === "object" ? s.events : {},
+      events: cleanMap(s.events, Array.isArray),
       seq: Array.isArray(s.seq) ? s.seq : [],
       nudged: Array.isArray(s.nudged) ? s.nudged : [],
-      // edit signature -> last session id that counted it (per-session dedupe).
-      editSessions:
-        s.editSessions && typeof s.editSessions === "object" ? s.editSessions : {},
+      // edit signature -> last session id that counted it (per-session dedupe);
+      // series signature -> file names already counted.
+      editSessions: cleanMap(s.editSessions, (v) => typeof v === "string" || Array.isArray(v)),
       lastRepetitionAt: Number(s.lastRepetitionAt) || 0,
       lastPattern: Array.isArray(s.lastPattern) ? s.lastPattern : undefined,
     };
   } catch {
-    return { events: {}, seq: [], nudged: [], editSessions: {}, lastRepetitionAt: 0 };
+    return {
+      events: cleanMap(), seq: [], nudged: [], editSessions: cleanMap(), lastRepetitionAt: 0,
+    };
   }
 }
 
@@ -355,9 +390,10 @@ function main() {
   const isEdit = EDIT_TOOLS.has(toolName);
   if (toolName !== "Bash" && !isEdit) finish("other-tool");
 
+  // Once per call: `pytest a && pytest b && pytest c` is one piece of work.
   const sigs = isEdit
-    ? [editSignature(input.tool_input)].filter(Boolean)
-    : signatures(input.tool_input?.command || "");
+    ? editSignatures(toolName, input.tool_input)
+    : [...new Set(signatures(input.tool_input?.command))];
   if (sigs.length === 0) finish("no-signature");
 
   const now = Date.now();
@@ -367,7 +403,14 @@ function main() {
 
   // Record events (with timestamps) and the ordered stream.
   for (const sig of sigs) {
-    if (isEdit) {
+    if (sig.startsWith("series:")) {
+      // Count each file name once: rewriting quiz1.txt is not a second quiz.
+      const names = Array.isArray(state.editSessions[sig]) ? state.editSessions[sig] : [];
+      const name = sigs[0];
+      if (names.includes(name)) continue;
+      state.editSessions[sig] = [...names, name].slice(-MAX_EVENTS);
+      (state.events[sig] ??= []).push(now);
+    } else if (isEdit) {
       // Count a file at most once per session: iterating on it within a single
       // session is normal coding, not a recurring chore. Editing the same doc
       // across separate sessions is the real signal. Edits never join `seq` —
@@ -384,7 +427,7 @@ function main() {
   for (const sig of Object.keys(state.events)) {
     const kept = state.events[sig].filter((t) => now - t <= WINDOW_MS);
     if (kept.length === 0) delete state.events[sig];
-    else state.events[sig] = kept;
+    else state.events[sig] = kept.slice(-MAX_EVENTS);
   }
   // Drop per-session edit markers whose signature aged out of the window.
   for (const sig of Object.keys(state.editSessions)) {
@@ -407,8 +450,9 @@ function main() {
 
   // 1. Multi-step workflow: largest k>=2 block that just repeated THRESHOLD times.
   for (let k = Math.min(KMAX, Math.floor(state.seq.length / THRESHOLD)); k >= 2; k--) {
-    if (trailingRepeats(state.seq, k) >= THRESHOLD) {
-      const pattern = state.seq.slice(state.seq.length - k);
+    const pattern = state.seq.slice(state.seq.length - k);
+    // One command run over and over is not a multi-step workflow.
+    if (new Set(pattern).size > 1 && trailingRepeats(state.seq, k) >= THRESHOLD) {
       key = `seq:${pattern.join(">")}`;
       payload = { kind: "composite", pattern, reps: THRESHOLD };
       break;
@@ -416,11 +460,11 @@ function main() {
   }
   // 2. Single command recurring THRESHOLD times within the window.
   if (!payload) {
-    const lastSig = sigs[sigs.length - 1];
-    const count = state.events[lastSig]?.length ?? 0;
-    if (count >= THRESHOLD) {
-      key = `cmd:${lastSig}`;
-      payload = { kind: "single", pattern: [lastSig], reps: count };
+    const count = (sig) => state.events[sig]?.length ?? 0;
+    const sig = sigs.findLast((s) => count(s) >= THRESHOLD);
+    if (sig) {
+      key = `cmd:${sig}`;
+      payload = { kind: "single", pattern: [sig], reps: count(sig) };
     }
   }
 
@@ -443,15 +487,15 @@ function main() {
   let branch = "below-threshold";
   if (payload) {
     if (state.nudged.includes(key)) branch = "already-nudged";
-    else if (!catalogHasEntries()) branch = "no-catalog";
+    // Budget first: the catalog is an 11 MB parse, paid on every later command otherwise.
     else if (!nudgeAllowed(sessionId, "repetition", now)) branch = "budget";
-    else branch = "nudge";
+    else if (!catalogHasEntries()) branch = "no-catalog";
+    else branch = recordNudge(sessionId, "repetition", now) ? "nudge" : "state-unwritable";
   }
   if (branch === "nudge") {
     state.nudged.push(key);
     // The dedupe list only ever grew (979 keys on one machine); keep the tail.
     if (state.nudged.length > 300) state.nudged = state.nudged.slice(-300);
-    recordNudge(sessionId, "repetition", now);
     context = buildNote(payload);
   }
 
@@ -484,7 +528,11 @@ export { signatures, classifyOne, stripQuotedBodies, buildNote };
 // a plugin path through a symlink (CLAUDE_CONFIG_DIR/plugins -> ~/.claude/plugins)
 // made the hook a silent no-op — no repetition hints, no usage tracking.
 if (isEntrypoint()) {
-  main();
+  try {
+    main();
+  } catch {
+    process.exit(0); // a hook must never break the user's session
+  }
 }
 
 function isEntrypoint() {

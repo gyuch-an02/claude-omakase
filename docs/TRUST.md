@@ -28,7 +28,7 @@ If anything here conflicts with code, the code wins — file a bug.
 | Catalog entry is **`verified: true`** | **Human audit only** | `handpicked/README.md` checklist; never a CI side effect |
 | Adapter-only PR **merges** | Automated *after* CI | `adapter-auto-merge.yml` — see "Auto-merge" |
 | Daily **catalog is published** (the `catalog` branch) | Automated *after* the contract | `catalog-refresh.yml` + `scripts/catalog-contract.test.mjs` — see "Catalog publishing" |
-| **Which files** an install writes | Automated, bounded | verified: exactly the audited list. Community: the skill's whole directory (≤80 files / 10 MiB, no symlinks/submodules) — see "Directory installs" |
+| **Which files** an install writes | Automated, bounded | verified: exactly the audited list. Community: the skill's whole directory (≤1,000 files / 10 MiB, no symlinks/submodules) — see "Directory installs" |
 | Skill is **installed** to disk | **End user, explicitly** | `install_skill` asks first; `omakase-chef` SKILL.md forbids silent installs |
 | Install **target path** | Automated reject | `src/installer/code-skills.ts` — relative-only, no `..`, no absolute |
 
@@ -116,7 +116,7 @@ A federated entry knows only a skill's `SKILL.md` URL, but skills routinely
 reference scripts and docs beside it. For an **unverified** entry whose source is
 a GitHub `SKILL.md` inside a subdirectory, `install_skill` lists that directory
 at install time (one `api.github.com` git-trees call) and mirrors its regular
-files — capped at 80 files / 10 MiB, skipping symlinks and submodules, every
+files — capped at 1,000 files / 10 MiB, skipping symlinks and submodules, every
 target path validated like any other. If the listing fails it installs
 `SKILL.md` alone and returns a `warning` that Claude must relay.
 
@@ -146,11 +146,13 @@ disable the workflow) before it runs again.
 
 ## Privacy / outbound network
 
-No telemetry, no accounts. The only outbound calls are (a) catalog refresh — the
+No telemetry, no accounts, and no files, messages or profile data sent anywhere. The only outbound calls are (a) catalog refresh — the
 server GETs the published `catalog.json` from this repo's `catalog` branch at most once per
 6 hours (no identifiers sent; `CLAUDE_OMAKASE_CATALOG_URL=off` disables it) — and
 (b) during an **approved** install: the skill's directory listing
-(`api.github.com`) and its file downloads. New endpoints require an
+(`api.github.com`) and its file downloads; and (c) when a new skill is saved with
+`propose_new_skill`, existence checks at `registry.npmjs.org` / `pypi.org` for the
+packages its install commands name. New endpoints require an
 issue first (see [`CONTRIBUTING.md`](../CONTRIBUTING.md) ground rules).
 
 ## Reporting a vulnerability

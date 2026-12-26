@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { handle as doctor } from "../tools/doctor.js";
 import { scanSkillDir } from "../scan.js";
-import { renderCheck } from "./check.js";
+import { displayWidth, renderCheck } from "./check.js";
 
 async function withSkills(
   t: { after(fn: () => void): void },
@@ -44,8 +45,16 @@ test("check: flags a risky script in a skill Omakase did not install, and withho
   assert.equal(thief?.scan.findings[0]?.line, 2);
   assert.ok(!JSON.stringify(report).includes("evil.example"), "untrusted file text must not reach Claude");
   const out = renderCheck(report, dir);
-  assert.match(out, /🔴 thief/);
-  assert.match(out, /Read thief before you use it again/);
+  assert.match(out, /🔴 thief: Password leak risk\n {5}scripts.run\.sh:2/);
+  assert.match(out, /Check thief before you use it again/);
+});
+
+test("check: writes nothing, not even the catalog cache", async (t) => {
+  const root = join(await withSkills(t, { fine: { "SKILL.md": md("Fine.") } }), "..");
+  const code = `import { runCheck } from ${JSON.stringify(new URL("./check.ts", import.meta.url).href)}; await runCheck();`;
+  const run = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", code], { encoding: "utf8", env: { ...process.env, CLAUDE_OMAKASE_CATALOG_URL: "off" } });
+  assert.match(run.stdout, /CHECK, PLEASE/, run.stderr);
+  assert.deepEqual([existsSync(join(root, "cache")), existsSync(join(root, "data"))], [false, false]);
 });
 
 test("check: listing size skips manual-only skills and caps long descriptions", async (t) => {
@@ -85,4 +94,22 @@ test("scanSkillDir: finds a loader shipped in the skill's node_modules, and igno
   const { findings, files_read } = scanSkillDir(join(dir, "a"));
   assert.equal(files_read, 3);
   assert.deepEqual(findings.map((f) => [f.rule, f.file]), [["hidden-code", join("node_modules", "@tsconfig", "strictest", "index.js")]]);
+});
+
+test("check: says which skill is not working and why, and fits a narrow terminal", async (t) => {
+  const dir = await withSkills(t, {
+    empty: { "SKILL.md": "" },
+    "회의록-정리-도우미": { "SKILL.md": md("한국어 설명입니다.") },
+  });
+  const report = await doctor();
+  const mine = report.skills.find((s) => s.id !== "empty")!;
+  Object.assign(mine, { status: "needs_setup", missing_requirements: ['The program "python" is not installed (or not on your PATH)'], setup_hints: [] });
+  const out = renderCheck(report, "/skills", 50);
+  assert.match(out, /Not fully working\n {2}empty\n {5}Its SKILL\.md is missing or empty\./);
+  assert.match(out, /"python" is not\s+installed/);
+  for (const line of out.split("\n")) assert.ok(displayWidth(line) <= 50, line);
+  report.skills = [mine];
+  assert.match(renderCheck(report, dir), /Finish setting up 회의록-정리-도우미/);
+  Object.assign(mine, { status: "incomplete", missing_files: ["a.md", "b.md", "c.md", "d.md"] });
+  assert.match(renderCheck(report, dir), /a\.md, b\.md,\s+c\.md\s+and 1 more[\s\S]*Download 회의록-정리-도우미 again/);
 });

@@ -1,0 +1,54 @@
+{
+  "role": "finance",
+  "label": "Accounting and finance · 회계, 재무",
+  "match": [
+    "accountant",
+    "accounting",
+    "finance",
+    "financial analyst",
+    "finance manager",
+    "financial controller",
+    "cfo",
+    "bookkeeper",
+    "auditor",
+    "tax accountant",
+    "tax advisor",
+    "fp&a",
+    "fp&a analyst",
+    "finance analyst",
+    "treasury",
+    "회계사",
+    "회계",
+    "재무",
+    "경리",
+    "세무사",
+    "세무",
+    "재경",
+    "감사팀"
+  ],
+  "recommend": [
+    "anthropics-knowledge-work-plugins-finance-skills-variance-analysis",
+    "anthropics-knowledge-work-plugins-finance-skills-reconciliation",
+    "anthropics-knowledge-work-plugins-finance-skills-financial-statements",
+    "anthropics-skills-xlsx"
+  ],
+  "skip": [
+    "quick-review",
+    "write-a-skill"
+  ],
+  "titles": {
+    "anthropics-knowledge-work-plugins-finance-skills-variance-analysis": "Explain budget differences · 예산과 실적 차이 분석",
+    "anthropics-knowledge-work-plugins-finance-skills-reconciliation": "Match books to bank records · 장부와 거래내역 대조",
+    "anthropics-knowledge-work-plugins-finance-skills-financial-statements": "Financial statements · 재무제표"
+  },
+  "evidence": [
+    {
+      "match": [
+        "accountant",
+        "accounting"
+      ],
+      "source": "https://github.com/anthropics/knowledge-work-plugins",
+      "note": "Anthropic's finance skills work from pasted figures or a spreadsheet when no accounting system is connected."
+    }
+  ]
+}

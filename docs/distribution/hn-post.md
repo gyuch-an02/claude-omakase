@@ -1,3 +1,5 @@
+> Historical draft from the May 2026 hackathon. Its commands, numbers and workflow are out of date; see the [README](../../README.md).
+
 # HN Show Post — Claude Omakase
 
 **Target:** Show HN

@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, utimesSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { install, uninstall } from "./code-skills.js";
+import { gzipSync } from "node:zlib";
+import { install, isWindowsSafe, uninstall } from "./code-skills.js";
 import type { Entry } from "../types.js";
 
 const entry = (overrides: Partial<Entry> = {}): Entry => ({
@@ -30,7 +31,9 @@ const entry = (overrides: Partial<Entry> = {}): Entry => ({
 async function withSkillsDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
   const dir = await mkdtemp(join(tmpdir(), "omakase-skills-"));
   const original = process.env["CLAUDE_OMAKASE_SKILLS_DIR"];
+  const originalData = process.env["XDG_DATA_HOME"];
   process.env["CLAUDE_OMAKASE_SKILLS_DIR"] = dir;
+  process.env["XDG_DATA_HOME"] = `${dir}-data`; // backups go here
   try {
     return await fn(dir);
   } finally {
@@ -39,7 +42,10 @@ async function withSkillsDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
     } else {
       process.env["CLAUDE_OMAKASE_SKILLS_DIR"] = original;
     }
+    if (originalData === undefined) delete process.env["XDG_DATA_HOME"];
+    else process.env["XDG_DATA_HOME"] = originalData;
     await rm(dir, { recursive: true, force: true });
+    await rm(`${dir}-data`, { recursive: true, force: true });
   }
 }
 
@@ -364,14 +370,15 @@ const community = (overrides: Partial<Entry> = {}): Entry =>
     ...overrides,
   });
 
-function mockGithub(tree: unknown, { status = 200, truncated = false } = {}): () => void {
+function mockGithub(tree: unknown, { status = 200, body = "", headers = {} }: { status?: number; body?: string; headers?: Record<string, string> } = {}): () => void {
   const original = globalThis.fetch;
   globalThis.fetch = async (input) => {
     const url = String(input);
     if (url.startsWith("https://api.github.com/")) {
-      return new Response(JSON.stringify({ tree, truncated }), { status });
+      return new Response(JSON.stringify({ tree }), { status, headers });
     }
-    return new Response(`body of ${url}`, { status: 200 });
+    if (url.startsWith("https://codeload.github.com/")) return new Response("", { status: 404 });
+    return new Response(body || `body of ${url}`, { status: 200 });
   };
   return () => {
     globalThis.fetch = original;
@@ -404,24 +411,79 @@ test("install: a community skill is mirrored as a whole directory, exec bits kep
   });
 });
 
-test("install: falls back to SKILL.md with a warning when the directory can't be listed", async () => {
+test("install: when the files can't be listed nothing is left behind, unless the user chose a partial install", async () => {
+  await withSkillsDir(async (dir) => {
+    const reset = new Date(2030, 0, 1, 14, 32).getTime() / 1000;
+    const restore = mockGithub([], { status: 403, headers: { "x-ratelimit-reset": String(reset) } });
+    try {
+      await assert.rejects(install(community()), /was not installed.*HTTP 403.*Try again after 14:32/);
+      assert.deepEqual(readdirSync(dir), []);
+      const res = await install(community(), { partial: true });
+      assert.match(res.warning ?? "", /installed SKILL\.md only/);
+      assert.deepEqual(readdirSync(join(dir, "demo-skill")), ["SKILL.md"]);
+    } finally {
+      restore();
+    }
+  });
+});
+
+test("install: past GitHub's hourly limit the file list comes from the repo archive", async () => {
+  await withSkillsDir(async (dir) => {
+    const long = `references/${"x".repeat(110)}.md`;
+    const record = ` path=repo-HEAD/skills/pdf/${long}\n`;
+    const pax = `${record.length + 3}${record}`;
+    const tar = (name: string, body: string, type = "0", mode = "0000644"): Buffer => {
+      const h = Buffer.alloc(512);
+      h.write(name, 0);
+      h.write(mode, 100);
+      h.write(Buffer.byteLength(body).toString(8).padStart(11, "0"), 124);
+      h.write(type, 156);
+      const b = Buffer.alloc(Math.ceil(Buffer.byteLength(body) / 512) * 512);
+      b.write(body);
+      return Buffer.concat([h, b]);
+    };
+    const archive = gzipSync(
+      Buffer.concat([
+        tar("repo-HEAD/skills/pdf/", "", "5"),
+        tar("repo-HEAD/skills/pdf/SKILL.md", "a".repeat(700)),
+        tar("repo-HEAD/skills/pdf/run.sh", "x", "0", "0000755"),
+        tar("repo-HEAD/skills/pdf/link", "", "2"),
+        tar("pax", pax, "x"),
+        tar("repo-HEAD/skills/pdf/cut", "z"),
+        tar("repo-HEAD/skills/other/SKILL.md", "no"),
+        Buffer.alloc(1024),
+      ])
+    );
+    const original = globalThis.fetch;
+    globalThis.fetch = async (input) => {
+      const url = String(input);
+      if (url.startsWith("https://api.github.com/")) return new Response("{}", { status: 403 });
+      return new Response(url.startsWith("https://codeload.github.com/acme/skills/tar.gz/HEAD") ? archive : "body");
+    };
+    try {
+      const res = await install(community());
+      assert.equal(res.warning, undefined);
+      assert.deepEqual(Object.keys(res.hashes).sort(), ["SKILL.md", long, "run.sh"].sort());
+      assert.ok(statSync(join(dir, "demo-skill", "run.sh")).mode & 0o100);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
+
+test("install: a skill folder that is a whole project installs SKILL.md only if that stands alone", async () => {
   await withSkillsDir(async (dir) => {
     const md = { path: "SKILL.md", mode: "100644", type: "blob", size: 1 };
-    const tooMany = Array.from({ length: 200 }, (_, i) => ({ ...md, path: `f${i}` })).concat([md]);
-    for (const mock of [
-      () => mockGithub([], { status: 403 }),
-      () => mockGithub([md], { truncated: true }),
-      () => mockGithub(tooMany),
-    ]) {
-      const restore = mock();
-      try {
-        const res = await install(community(), { force: true });
-        assert.equal(res.files, 1);
-        assert.match(res.warning ?? "", /installed SKILL\.md only/);
-        assert.deepEqual(readdirSync(join(dir, "demo-skill")), ["SKILL.md"]);
-      } finally {
-        restore();
-      }
+    const many = Array.from({ length: 1200 }, (_, i) => ({ ...md, path: `f${i}` })).concat([md]);
+    let restore = mockGithub(many, { body: "Read `references/a.md` and `scripts/b.py`." });
+    try {
+      await assert.rejects(install(community()), /was not installed/);
+      assert.deepEqual(readdirSync(dir), []);
+      restore();
+      restore = mockGithub(many);
+      assert.match((await install(community())).warning ?? "", /too large to mirror/);
+    } finally {
+      restore();
     }
   });
 });
@@ -449,6 +511,124 @@ test("install: verified and root-level entries are never expanded beyond what th
       assert.equal(urls.some((u) => u.includes("api.github.com")), false);
     } finally {
       globalThis.fetch = original;
+    }
+  });
+});
+
+test("install: an already percent-encoded catalog URL is not encoded twice", async () => {
+  await withSkillsDir(async () => {
+    const original = globalThis.fetch;
+    const urls: string[] = [];
+    globalThis.fetch = async (input) => {
+      urls.push(String(input));
+      return String(input).startsWith("https://api.github.com/")
+        ? new Response(JSON.stringify({ tree: [{ path: "SKILL.md", mode: "100644", type: "blob", size: 1 }] }))
+        : new Response("x");
+    };
+    try {
+      const source = "https://raw.githubusercontent.com/acme/skills/release%2Fv1/Evidence%20Insight/a/SKILL.md";
+      const res = await install(community({ install: { skill_files: [{ source, target: "SKILL.md" }] } }));
+      assert.equal(res.warning, undefined);
+      assert.match(urls[0]!, /trees\/release%2Fv1%3AEvidence%20Insight%2Fa\?/);
+      assert.match(urls[1]!, /\/release\/v1\/Evidence%20Insight\/a\/SKILL\.md$/);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
+
+test("install: two at once give one install and one plain message", async () => {
+  await withSkillsDir(async () => {
+    const restore = mockFetch("body");
+    try {
+      const results = await Promise.allSettled([install(entry()), install(entry())]);
+      const failed = results.filter((r) => r.status === "rejected");
+      assert.equal(failed.length, 1);
+      assert.match(String((failed[0] as PromiseRejectedResult).reason), /already exists/);
+    } finally {
+      restore();
+    }
+  });
+});
+
+test("install: a listing failure never shrinks a skill that has more files", async () => {
+  await withSkillsDir(async (dir) => {
+    const blob = (path: string) => ({ path, mode: "100644", type: "blob", size: 1 });
+    let restore = mockGithub([blob("SKILL.md"), blob("scripts/run.py")]);
+    await install(community());
+    restore();
+    restore = mockGithub([], { status: 403 });
+    try {
+      await assert.rejects(install(community(), { force: true }), /Your installed copy was not changed/);
+      assert.equal(existsSync(join(dir, "demo-skill", "scripts", "run.py")), true);
+    } finally {
+      restore();
+    }
+  });
+});
+
+test("install: says so when a skill's own files were not part of the install", async () => {
+  await withSkillsDir(async () => {
+    const restore = mockFetch("---\ndescription: d\n---\nRead `references/a.md`, then run `scripts/b.py`.\n");
+    try {
+      const res = await install(entry()); // verified: installs exactly the audited file
+      assert.match(res.warning ?? "", /2 files that were not installed \(references\/a\.md, scripts\/b\.py\)/);
+    } finally {
+      restore();
+    }
+  });
+});
+
+test("install: network trouble and web pages become messages a person can act on", async () => {
+  await withSkillsDir(async (dir) => {
+    const original = globalThis.fetch;
+    try {
+      globalThis.fetch = async () => { throw new TypeError("fetch failed"); };
+      await assert.rejects(install(entry()), /Could not reach example\.com\. Check your internet connection/);
+      globalThis.fetch = async () => new Response("<!DOCTYPE html><title>Wi-Fi login</title>");
+      await assert.rejects(install(entry()), /Got a web page instead/);
+      let calls = 0;
+      globalThis.fetch = async () => new Response("ok", { status: ++calls === 1 ? 429 : 200 });
+      assert.equal((await install(entry())).files, 1, "one 429 is retried");
+      assert.deepEqual(readdirSync(dir), ["demo-skill"]);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
+
+test("install: clears a staging folder a killed install left over an hour ago", async () => {
+  await withSkillsDir(async (dir) => {
+    const old = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    for (const name of [".tmp-old-skill-AbC123", ".tmp-new-skill-AbC123"]) mkdirSync(join(dir, name));
+    utimesSync(join(dir, ".tmp-old-skill-AbC123"), old, old);
+    const restore = mockFetch("body");
+    try {
+      await install(entry());
+      assert.deepEqual(readdirSync(dir).sort(), [".tmp-new-skill-AbC123", "demo-skill"]);
+    } finally {
+      restore();
+    }
+  });
+});
+
+test("isWindowsSafe: device names, drive letters and trailing dots", () => {
+  for (const bad of ["con", "scripts/aux.md", "a:b", "x.", "what?.md", "COM1.txt"]) assert.equal(isWindowsSafe(bad), false, bad);
+  for (const ok of ["SKILL.md", "scripts/console.py", "a b/c.md", "한글.md"]) assert.equal(isWindowsSafe(ok), true, ok);
+});
+
+test("install: a skill over the size limit keeps its small files and names what was left out", async () => {
+  await withSkillsDir(async (dir) => {
+    const blob = (path: string, size: number) => ({ path, mode: "100644", type: "blob", size });
+    const MiB = 1024 * 1024;
+    const restore = mockGithub([blob("SKILL.md", 10), blob("scripts/a.py", 10), blob("img/a.png", 4 * MiB), blob("img/b.png", 4 * MiB + 1), blob("img/c.png", 4 * MiB + 2), blob("demo.mp4", 30 * MiB)]);
+    try {
+      const res = await install(community());
+      assert.equal(res.files, 4);
+      assert.match(res.warning ?? "", /2 large file\(s\) were left out \(demo\.mp4, img\/c\.png\)/);
+      assert.equal(existsSync(join(dir, "demo-skill", "scripts", "a.py")), true);
+    } finally {
+      restore();
     }
   });
 });

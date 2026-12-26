@@ -1,34 +1,67 @@
 {
   "role": "data-scientist",
+  "label": "Data analysis · 데이터 분석",
   "match": [
     "data scientist",
     "data science",
+    "data analyst",
+    "data engineer",
     "ml",
     "machine learning",
     "analyst",
+    "statistician",
     "python",
     "sql",
-    "jupyter"
+    "jupyter",
+    "데이터 과학자",
+    "데이터 사이언티스트",
+    "데이터 분석",
+    "데이터분석",
+    "데이터 엔지니어",
+    "머신러닝",
+    "통계",
+    "분석가",
+    "애널리스트"
   ],
-  "recommend": ["jupyter-notebook", "openai-docs"],
+  "recommend": [
+    "anthropics-knowledge-work-plugins-data-skills-data-visualization-skill-md",
+    "anthropics-skills-xlsx",
+    "github-awesome-copilot-skills-sql-optimization-skill-md"
+  ],
+  "titles": {
+    "anthropics-knowledge-work-plugins-data-skills-data-visualization-skill-md": "Charts from data · 데이터 시각화",
+    "github-awesome-copilot-skills-sql-optimization-skill-md": "Faster SQL queries · SQL 최적화"
+  },
   "evidence": [
     {
-      "match": ["data scientist", "data science", "ml", "machine learning"],
+      "match": [
+        "data scientist",
+        "data science",
+        "ml",
+        "machine learning"
+      ],
       "source": "https://storage.googleapis.com/kaggle-media/surveys/Kaggle%20State%20of%20Machine%20Learning%20and%20Data%20Science%20Report%202022.pdf",
       "note": "Kaggle's State of Data Science and Machine Learning survey names the data-science and ML audience directly."
     },
     {
-      "match": ["python", "sql"],
+      "match": [
+        "python",
+        "sql"
+      ],
       "source": "https://survey.stackoverflow.co/2024/technology",
       "note": "Stack Overflow's 2024 technology results identify Python and SQL as highly desired and admired languages."
     },
     {
-      "match": ["jupyter"],
+      "match": [
+        "jupyter"
+      ],
       "source": "https://arxiv.org/abs/2308.07333",
       "note": "Large-scale reproducibility work studies Jupyter notebooks as a common research and computational workflow artifact."
     },
     {
-      "match": ["analyst"],
+      "match": [
+        "analyst"
+      ],
       "source": "https://www.pewresearch.org/decoded/2024/03/reproducibility-as-part-of-code-quality-control/",
       "note": "Pew describes code review and reproducibility practices for analysis workflows."
     }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MAX_ALT_QUERIES, WEAK_SHARE, alternativesUsed, cleanAltQueries, isWeakQuery, search, searchMany } from "./search.js";
+import { MAX_ALT_QUERIES, WEAK_SHARE, alternativesUsed, cleanAltQueries, isUnsureMatch, isWeakQuery, search, searchMany } from "./search.js";
 import { bestMatchShare, getNgramIndex } from "./ngram.js";
 import type { Entry } from "../types.js";
 
@@ -284,4 +284,13 @@ test("searchMany: alternatives past the fifth are ignored", () => {
   const six = searchMany(entries, WEAK, [...five, "caption transcribe speech"], 15);
   assert.deepEqual(six, searchMany(entries, WEAK, five, 15));
   assert.notDeepEqual(six, search(entries, WEAK, 15));
+});
+
+test("isUnsureMatch: marks a query whose best result only shares a word with it", () => {
+  const e = (id: string, description: string): Entry =>
+    ({ id, name: id, type: "claude_code_skill", description, tags: [], verified: false, author: { name: "t" }, install: {}, source: { adapter: "t" } });
+  const entries = [e("nwb", "round-trip file conversion for neuroscience data"), e("pdf", "merge and split pdf files")];
+  const more = [...entries, e("travel-ads", "travel ads"), e("hotel-db", "hotel schema"), e("itinerary-json", "itinerary parser")];
+  assert.equal(isUnsureMatch(more, "trip itinerary travel hotel"), true);
+  assert.equal(isUnsureMatch(more, "merge pdf"), false);
 });

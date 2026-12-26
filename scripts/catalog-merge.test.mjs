@@ -7,6 +7,8 @@ import {
   dedupeEntries,
   repoPathKey,
   dropBlockedRepos,
+  dropTestFixtures,
+  cleanEntries,
   stripSeedQueryTerms,
 } from "./catalog-merge.mjs";
 
@@ -251,4 +253,30 @@ test("stripSeedQueryTerms: carrying the old published terms forward does not bri
   const refreshed = [skill("x", "o/r/x")];
   const out = stripSeedQueryTerms(carryOverEnrichment(previous, refreshed), ["file management"]);
   assert.equal(out[0].search_terms, undefined);
+});
+
+test("dropTestFixtures: drops other projects' test data, keeps skills about testing", () => {
+  const at = (id, path, extra) => skillAt(id, `https://raw.githubusercontent.com/${path}/SKILL.md`, extra);
+  const out = dropTestFixtures([
+    at("fixture", "o/r/main/packages/x/test/fixtures/skills/bad"),
+    at("jest", "o/r/main/src/__tests__/demo"),
+    at("eval-input", "o/r/main/skills/reviewer/evals/fixtures/prompt-injection"),
+    at("test", "o/r/main/skills/test"),
+    at("evals-topic", "o/r/main/examples/evals/realtime"),
+    at("test-named-repo", "o/tests/main/skills/pdf"),
+    at("popular", "o/r/main/tests/copy/skills/audit", { installs: 81861 }),
+    at("root", "o/r/main"),
+  ]);
+  assert.deepEqual(out.map((e) => e.id), ["test", "evals-topic", "test-named-repo", "popular", "root"]);
+});
+
+test("cleanEntries: a test copy or blocked mirror with more stars cannot take the real skill down with it", () => {
+  const description = "Formats quarterly sales tables into a branded report with charts and notes";
+  const at = (id, path, stars) => skillAt(id, `https://raw.githubusercontent.com/${path}/SKILL.md`, { name: "report", description, stars });
+  const out = cleanEntries(
+    [at("real", "small/skills/main/skills/report", 5), at("copy", "big/app/main/tests/skills/report", 90000), at("leak", "bad/leaks/main/report", 99999)],
+    ["bad/leaks"],
+    new Set(["copy"])
+  );
+  assert.deepEqual(out.map((e) => e.id), ["real"]);
 });

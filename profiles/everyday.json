@@ -1,5 +1,6 @@
 {
   "role": "everyday",
+  "label": "Documents, spreadsheets, slides · 문서, 엑셀, 발표 자료",
   "match": [
     "office",
     "manager",
@@ -8,11 +9,6 @@
     "student",
     "teacher",
     "writer",
-    "marketer",
-    "marketing",
-    "sales",
-    "hr",
-    "accountant",
     "consultant",
     "freelancer",
     "직장인",
@@ -22,16 +18,45 @@
     "교사",
     "선생님",
     "작가",
-    "마케터",
     "기획자",
-    "자영업"
+    "자영업",
+    "office manager",
+    "journalist",
+    "translator",
+    "nurse",
+    "doctor",
+    "간호사",
+    "의사",
+    "기자",
+    "번역가",
+    "공무원",
+    "주부",
+    "사업개발",
+    "사업 개발",
+    "사업개발자",
+    "보안요원",
+    "사회계"
   ],
   "recommend": [
     "anthropics-skills-docx",
     "anthropics-skills-xlsx",
     "anthropics-skills-pptx",
-    "blader-humanizer-humanizer"
+    "eigent-ai-eigent-resources-example-skills-pdf-skill-md"
   ],
+  "skip": [
+    "quick-review",
+    "write-a-skill"
+  ],
+  "titles": {
+    "anthropics-skills-docx": "Word documents · 워드 문서",
+    "anthropics-skills-xlsx": "Excel spreadsheets · 엑셀",
+    "anthropics-skills-pptx": "PowerPoint slides · 파워포인트",
+    "eigent-ai-eigent-resources-example-skills-pdf-skill-md": "PDF files · PDF 파일",
+    "grill-me": "Grill Me: test a plan · 계획 점검",
+    "quick-review": "Quick Review: check code · 코드 리뷰",
+    "understand-anything": "Understand Anything: clear explanations · 쉽게 설명",
+    "write-a-skill": "Write a Skill: save a routine · 나만의 스킬 만들기"
+  },
   "evidence": [
     {
       "match": [
@@ -43,16 +68,7 @@
         "teacher"
       ],
       "source": "https://github.com/anthropics/skills",
-      "note": "Anthropic's document skills cover Word, Excel and PowerPoint, the formats people outside software hand in and receive."
-    },
-    {
-      "match": [
-        "writer",
-        "marketer",
-        "marketing"
-      ],
-      "source": "https://github.com/blader/humanizer",
-      "note": "Edits AI-sounding drafts while keeping the writer's claims, names and numbers."
+      "note": "Anthropic's document skills cover Word, Excel, PowerPoint and PDF, the formats people outside software hand in and receive."
     }
   ]
 }

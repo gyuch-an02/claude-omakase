@@ -1,0 +1,57 @@
+{
+  "role": "sales",
+  "label": "Sales · 영업",
+  "match": [
+    "sales",
+    "salesperson",
+    "sales manager",
+    "sales rep",
+    "sales engineer",
+    "account executive",
+    "account manager",
+    "sdr",
+    "bdr",
+    "영업사원",
+    "영업 관리",
+    "해외영업",
+    "세일즈",
+    "영업 사원",
+    "영업팀",
+    "영업부",
+    "영업직",
+    "영업 담당",
+    "영업담당",
+    "영업관리",
+    "영업 업무",
+    "영업대표",
+    "영업 대표",
+    "영업맨",
+    "기술영업",
+    "법인영업"
+  ],
+  "recommend": [
+    "anthropics-knowledge-work-plugins-sales-skills-call-prep",
+    "anthropics-knowledge-work-plugins-sales-skills-draft-outreach",
+    "anthropics-knowledge-work-plugins-sales-skills-call-summary",
+    "anthropics-skills-pptx"
+  ],
+  "skip": [
+    "quick-review",
+    "write-a-skill"
+  ],
+  "titles": {
+    "anthropics-knowledge-work-plugins-sales-skills-call-prep": "Prepare for a customer meeting · 고객 미팅 준비",
+    "anthropics-knowledge-work-plugins-sales-skills-draft-outreach": "Write a first sales email · 영업 메일 쓰기",
+    "anthropics-knowledge-work-plugins-sales-skills-call-summary": "Turn call notes into a follow-up · 통화 메모로 후속 메일 쓰기"
+  },
+  "evidence": [
+    {
+      "match": [
+        "sales",
+        "salesperson"
+      ],
+      "source": "https://github.com/anthropics/knowledge-work-plugins",
+      "note": "Anthropic's sales skills work from pasted notes and files; a CRM, calendar or mailbox is optional."
+    }
+  ]
+}

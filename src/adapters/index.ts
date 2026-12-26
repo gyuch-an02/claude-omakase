@@ -13,6 +13,7 @@
 import type { Entry } from "../types.js";
 import { fetch as fetchHandpicked } from "./handpicked.js";
 import { fetch as fetchSkillsSh } from "./skills-sh.js";
+import { fetch as fetchAnthropicRepos } from "./anthropic-repos.js";
 import { fetch as fetchSkillsmp } from "./skillsmp.js";
 import { fetch as fetchGithubSkills } from "./github-skills.js";
 
@@ -33,6 +34,11 @@ export const adapters: Adapter[] = [
     description:
       "skills.sh install leaderboard — the only source with a per-skill popularity signal (installs).",
     fetch: fetchSkillsSh,
+  },
+  {
+    name: "anthropic-repos",
+    description: "Every skill in Anthropic's own repositories, including work skills for legal, HR, finance and sales.",
+    fetch: fetchAnthropicRepos,
   },
   {
     name: "skillsmp",

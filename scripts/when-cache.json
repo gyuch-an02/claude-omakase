@@ -32530,5 +32530,929 @@
   "ko": "PDB 심볼이 없는 새 버전 바이너리에 이전 버전에서 역분석한 함수 이름과 오프셋을 옮기고 싶을 때",
   "model": "claude-sonnet-5-5 (hand-written)",
   "at": "2026-12-09"
+ },
+ "261abce39f04aca7dec9ec6fe718927e1c95ad8e4eca90ad143ee38c97e27c2a": {
+  "en": "to hand a serious customer problem to engineering or leadership with the full context",
+  "ko": "심각한 고객 문제를 맥락까지 정리해 개발팀이나 경영진에 넘기고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "478dcba336fc37d6d359737ba59c0f7f6c7989c047d59e50b506cc4e6817a808": {
+  "en": "to look up the answer to a customer's question across your sources, with citations",
+  "ko": "고객 질문의 답을 여러 자료에서 출처와 함께 찾아보고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "ce37daf2f6108b36b48a6b4eb669131af208a1db5cc1128b7318eebef21f996d": {
+  "en": "to write a reply to a customer: a question, a complaint, bad news or a billing issue",
+  "ko": "고객 문의나 불만에 보낼 답장을 상황에 맞는 말투로 쓰고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "84e6e6752c7bc3cb1a4e42c586cd0cb88a8a63d74887be37c68e0b69ae411965": {
+  "en": "to turn a solved support question into a help article customers can follow",
+  "ko": "해결한 고객 문의를 도움말 문서로 정리하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "9d18f175f50620bf4557dbba06605603000ec1bd4fd60d7ad299353e278545d2": {
+  "en": "to sort incoming support tickets by urgency and decide who should handle them",
+  "ko": "들어온 고객 문의를 급한 순서로 나누고 담당을 정하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "59cb8227d1b27aabf0b9b3ae7a7dbb11fc9ab6c404cbdad7fe799e2731a237f2": {
+  "en": "to get an answer from your data, from one number to a full report",
+  "ko": "숫자 하나부터 정식 보고서까지 데이터로 답을 얻고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "4e76a8414228abb07b16412a5a306a64dbfcb87568892e49a138969e51f47062": {
+  "en": "to build a dashboard with charts and filters that opens in a browser",
+  "ko": "차트와 필터가 있는 대시보드를 브라우저에서 바로 열리게 만들고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "88c2bd0c93c90882e3505f74ae6c7f016b3f084115c0000d1cb963074bb88f28": {
+  "en": "to make a clean chart from data for a report or presentation",
+  "ko": "데이터로 보고서나 발표에 쓸 깔끔한 그래프를 그리고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "e9cc88ccc278636c506e4abac671d6092bdbdc73b5a4fa62e1194aa26bc30c41": {
+  "en": "to teach Claude your company's own tables, metrics and data terms",
+  "ko": "회사만의 테이블과 지표, 데이터 용어를 Claude에게 익히게 하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "a0a91697cf3ad64325f67809508382a9d878828bf761da2fee0fc73a16a9a288": {
+  "en": "to get to know a new dataset and spot missing or odd values",
+  "ko": "처음 보는 데이터의 구조를 파악하고 빈값이나 이상한 값을 찾고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "c66a10bdc7c20a4e5dc454e7d38dca5908321c0afc6b4091dd92dcfb9d2b3511": {
+  "en": "to write or speed up SQL for the database you use",
+  "ko": "쓰는 데이터베이스에 맞는 SQL을 쓰거나 느린 쿼리를 고치고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "b86cbc0c866dad941b2366c97ba065628adf2ca25a2f0087d2c801bff1090c78": {
+  "en": "to test whether a difference or a trend in your data is real",
+  "ko": "데이터의 차이나 추세가 통계적으로 의미 있는지 확인하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "f2652b8112712355ac6e87f3e943b1ee570c042fef0381524fb216cda67c8c86": {
+  "en": "to double-check an analysis for mistakes before you share it",
+  "ko": "분석 결과를 공유하기 전에 계산과 논리에 틀린 곳이 없는지 확인하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "780b5e67a7239128120607b36a1a556d421a80a8b75b5ccc3310fe7c67b0b6b0": {
+  "en": "to turn a question in plain words into a SQL query",
+  "ko": "알고 싶은 내용을 말로 설명해 SQL 쿼리로 바꾸고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "7b22f4b5d714c90460135a648459b66ef3d684926de7cb1eb40ea01678173515": {
+  "en": "to check whether a design or page is usable for people with disabilities",
+  "ko": "디자인이나 웹페이지가 접근성 기준을 지키는지 점검하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "e3204f037c9ea3e63b6b538e16fdc84f5bff06e05b6bb1b287c8ee5d97ab5b41": {
+  "en": "to get feedback on a screen or mockup before you finish it",
+  "ko": "화면이나 시안을 완성하기 전에 디자인 피드백을 받고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "5efac732a6539705e0e12e194606dbcd1bd9f0c8739e413a8c4607eaae81597c": {
+  "en": "to give developers a clear spec of a finished design",
+  "ko": "완성한 디자인을 개발자에게 넘길 사양서로 정리하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "bd9c0104f25fc4e3af3d702022ccd783927567aec02ce3f1f311ce3a62d6a40d": {
+  "en": "to check, document or extend your design system",
+  "ko": "디자인 시스템을 점검하거나 문서로 정리하고 넓히고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "45f3779f618dd71206fae0112eeb0cef811a0efb20097bb8ca2aae77f1bdd3d0": {
+  "en": "to turn interviews, surveys and usability notes into findings for your design",
+  "ko": "인터뷰, 설문, 사용성 테스트 기록에서 디자인에 쓸 결론을 뽑고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "cbbc2d94f4b044920b405cd1706546697775ee822fca32f5755255f6ad11f3d2": {
+  "en": "to plan user interviews, surveys or usability tests",
+  "ko": "사용자 인터뷰나 설문, 사용성 테스트를 계획하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "2dc521123ddf9b1559ac65e977d67949f5af832c3096e7bc6dba5405a879952b": {
+  "en": "to write the words in an app: buttons, error messages and empty screens",
+  "ko": "버튼, 오류 메시지, 빈 화면처럼 앱 안에 들어갈 문구를 쓰고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "a83ea2882328916441c62a8346f7b2d641adce0f52fc84e00f3b7878dc86fd15": {
+  "en": "to prepare SOX 404 control tests, samples and workpapers for an audit",
+  "ko": "감사에 대비해 내부통제 테스트와 표본, 조서를 준비하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "84421632f04eedf5ab16819f9da90aa6c8ebbba4abf0b9613b6ce7ec6a6a3b0e": {
+  "en": "to plan the month-end close and see what is holding it up",
+  "ko": "월말 결산 일정을 짜고 어디서 막혔는지 보고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "83f67d592bc8224c90e9778ce1f54e30029f869b44a78bc110228de253f64fbe": {
+  "en": "to put together an income statement, balance sheet or cash flow statement with comparisons",
+  "ko": "손익계산서, 재무상태표, 현금흐름표를 전기와 비교해 만들고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "ea3c9b800c3743745ff603c382cbe111ea9e18763a10e8b0e89831a42e3938b7": {
+  "en": "to prepare journal entries with debits, credits and backup for a period",
+  "ko": "차변과 대변, 근거 자료를 갖춘 분개를 준비하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "f3389542330999a2b9f3bd348f17e34c0a182b0c5abcc118d96842a198bcba22": {
+  "en": "to learn how standard month-end accruals and entries should be booked",
+  "ko": "월말에 자주 쓰는 발생 분개를 어떻게 기록하는지 확인하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "75e7a535e3599b18c16d0a647f6dbde8116ab0f174e6ebe7c89b8b958a128354": {
+  "en": "to match your books against bank statements or sub-ledgers and explain the differences",
+  "ko": "장부와 은행 거래내역, 보조원장을 맞춰 보고 차이를 설명하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "b797282b02a1955473c893471a04b8aeab92e85078d975cb4ab9b980e1b6d244": {
+  "en": "to pull samples and build workpapers for SOX control testing",
+  "ko": "SOX 통제 테스트용 표본을 뽑고 조서를 만들고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "8a4763eee0e5c08fb8208ffe0e1148009700b065f85ba96375ee9082e1348083": {
+  "en": "to explain why actual results differ from the budget or last period",
+  "ko": "실적이 예산이나 지난 기간과 왜 다른지 설명하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "4070a9fd17c7ab535555598e63f5582c9120c769f595fc84ca88c4883d29a0e8": {
+  "en": "to check whether pay for a role is fair and competitive",
+  "ko": "직무별 급여가 적정하고 경쟁력이 있는지 확인하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "cce21de0d91ccd8ba29e7f3062e6e4804ab2bfea212c1656009e0c20f2fe45ca": {
+  "en": "to write a job offer letter with pay and terms for a candidate",
+  "ko": "합격자에게 보낼 채용 제안서를 급여와 조건까지 넣어 쓰고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "55969c4b99b6561473afcecb516964626b6faf00a1d3337c6f18e31aa157777c": {
+  "en": "to prepare interview questions and a scorecard for a role you are hiring",
+  "ko": "채용할 직무에 맞는 면접 질문과 평가표를 준비하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "e9b34f3a013e5843c96062a3407e20712c6698a4b8a5fb5347dbfd033976aa63": {
+  "en": "to plan a new hire's first day, first week and first 90 days",
+  "ko": "새로 입사한 사람의 첫날부터 90일까지 적응 계획을 짜고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "ab90d08d767d8cc71dd58a2dde37cbbf8bd397714b37495f539979b1664651fd": {
+  "en": "to plan team size, reporting lines and who to hire next",
+  "ko": "팀 규모와 보고 체계, 다음 채용을 계획하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "5954f9ee3466431f2ba47b2c079021dfe87e0defa98d8b58bdef90136c8a5a59": {
+  "en": "to report on headcount, turnover and team health",
+  "ko": "인원 현황과 퇴사율, 조직 상태를 보고서로 정리하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "716f17b8a14bafe608f8e1ada4350c0d8252c51470bc8b01720430a8a7dac938": {
+  "en": "to write a self-assessment or a manager's review with concrete feedback",
+  "ko": "자기평가나 팀원 인사 평가를 구체적인 피드백으로 쓰고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "565056f15a3867b4efeb3b3e169e43b92a8725ef6c9435aef4c5f8b9ee7b088a": {
+  "en": "to find out what company policy says about leave, travel or expenses",
+  "ko": "휴가, 출장, 경비 같은 회사 규정이 어떻게 되는지 알고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "c5b5126424ed23564634d88bfbeb46956306e90f04380af4ef186dc744fdaca8": {
+  "en": "to see where each candidate is in your hiring process",
+  "ko": "지원자가 채용 단계 어디쯤 있는지 정리하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "55a8074898fffae6929a818dc43f959d4adb2a7aacb354220262ea2fe48d9dcf": {
+  "en": "to get a short briefing on a legal question or the day's legal work",
+  "ko": "법률 문제나 오늘 챙길 법무 업무를 짧게 정리받고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "7545c610edbca8332df296f43b0fb15c7f272905fb00abb9d1fcd4e9603ff220": {
+  "en": "to see which rules and approvals apply before you launch something",
+  "ko": "새 기능이나 사업을 시작하기 전에 어떤 규제와 승인이 필요한지 알고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "48130cdaf2148417dcf138aa0ea7e8e37f92b7e66a33841ce9bcf90bc65573de": {
+  "en": "to answer a routine legal request, such as a data request or a hold notice",
+  "ko": "개인정보 요청이나 자료 보존 통지 같은 정형화된 법률 문의에 답하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "20cab6964930ed5403d77a25b8fbfa44ebfccff371c32f76b0096ab2065f2eee": {
+  "en": "to rate a legal risk and decide whether a lawyer should look at it",
+  "ko": "법적 위험이 얼마나 큰지 가늠하고 변호사 검토가 필요한지 정하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "bc06b020993128ef855be6f7cf81711e6f5bd0b6ae01de647d8a9b6a5270e5ef": {
+  "en": "to prepare for a negotiation or board meeting with a legal side",
+  "ko": "계약 협상이나 이사회처럼 법률 쟁점이 있는 회의를 준비하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "c04c4f94910b701e0ab3fbff85b56e6f7b41dd4bb0acff6a52df28d76e6046b3": {
+  "en": "to review a contract clause by clause and get suggested changes",
+  "ko": "계약서를 조항별로 검토하고 고칠 문구까지 받고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "2114ad7a7fd039f3dbe540cb9b89978b0681f45c4c1140499b19476e5f80b89e": {
+  "en": "to check a final document and send it out for signature",
+  "ko": "최종 문서를 점검하고 전자서명을 받으려고 보내고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "1f687645cf6b19e6242537fe7cf8ee09a0d940dda80db1bb7f5c37bdb64dfb65": {
+  "en": "to check quickly whether an NDA is safe to sign or needs a lawyer",
+  "ko": "받은 비밀유지계약서에 바로 서명해도 되는지 빠르게 확인하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "e5df59fc368f3b04d8bb755ff8d698a3a006942d0b2d5ca5672bec1a3cc0fc48": {
+  "en": "to see which agreements you have with a vendor and what is missing",
+  "ko": "거래처와 맺은 계약이 무엇이고 빠진 것은 없는지 확인하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "e8ce1e12ac50b103f172898c5fc2afe8808af71d03fa1e1045bd1bc1c138a2a7": {
+  "en": "to check a draft against your brand voice before it goes out",
+  "ko": "내보낼 글이 브랜드 말투와 기준에 맞는지 확인하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "c76a84d60a1b1a0e25e25dcf78febd7a422b05949f77f8cbc9c8205fbb95988b": {
+  "en": "to plan a marketing campaign with channels, messages and a calendar",
+  "ko": "채널과 메시지, 일정까지 담은 마케팅 캠페인을 기획하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "c8698fcd69b72aef70e06a70618e7c1d0bf443b6a01178bd2aa49210fa9ab9f0": {
+  "en": "to compare your message with competitors' and find an opening",
+  "ko": "경쟁사와 우리 메시지를 비교해 파고들 틈을 찾고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "d9ca759107aea412e2c20e56c7647e6d3e56c136ce08bcd77c9315f2c9b318fc": {
+  "en": "to write marketing copy for a blog, social media, a newsletter or a landing page",
+  "ko": "블로그, SNS, 뉴스레터, 랜딩 페이지에 올릴 마케팅 글을 쓰고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "69efcabaf74344752586e9ab592f8131d0c4f0fa2591168985d23f49610b4c3e": {
+  "en": "to draft a post, newsletter or press release for a given channel and audience",
+  "ko": "채널과 독자에 맞춰 게시글, 뉴스레터, 보도자료 초안을 쓰고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "a0936345553980d3c731443d2d48547de5006237202a63654dea8739f7e7c9d4": {
+  "en": "to plan a series of marketing emails with timing and full copy",
+  "ko": "발송 시점과 본문까지 갖춘 연속 마케팅 이메일을 만들고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "a801b293c2c1feca4e5fc3d4bdc8b37421e6eef362ed5ff12b18385fabc11e8f": {
+  "en": "to report how a campaign or channel did and what to do next",
+  "ko": "캠페인이나 채널 성과와 다음에 할 일을 보고서로 정리하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "92d00833d7b8603f065fac9a2917dcdf093129cbc6e34e8fae6ab61417372e42": {
+  "en": "to find out why a site ranks poorly in search and what to fix first",
+  "ko": "사이트가 검색에 잘 안 나오는 이유와 먼저 고칠 것을 찾고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "355189c32cacb8240c238401e7e7275c6753644922536eab9a179780d10bcad2": {
+  "en": "to see whether the team has enough people for the planned work",
+  "ko": "예정된 일을 지금 인원으로 할 수 있는지 따져 보고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "a6ca14cc68ea72193ea67a703f16b9055873ae6617678f8b1a53dde455634593": {
+  "en": "to propose a system or process change with its impact and a way back",
+  "ko": "시스템이나 절차 변경을 영향과 복구 계획까지 담아 승인받고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "0f69f4a264dcdb9cb97f9a9211196149896d15453428ace49b032985a1d8cece": {
+  "en": "to track what is left to do for SOC 2, ISO 27001 or GDPR",
+  "ko": "SOC 2, ISO 27001, GDPR 준비에서 남은 일을 관리하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "fcb4b7644853077a0beb69425b59b76e347075245757d4d6f5274434fd733119": {
+  "en": "to write down how a job is done and who does what",
+  "ko": "업무 절차와 담당자를 문서로 정리하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "60e10d4ff6a51b8486571eb4081dc76a46ff9b7cd0891a45ba1fffe118c33785": {
+  "en": "to find what slows a work process down and simplify it",
+  "ko": "업무 절차가 느려지는 곳을 찾아 단순하게 만들고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "8a3dcc0e579a0dcf24a61428af745ea7cb756b6e0c70f0ffd6e8af0d377ccdd5": {
+  "en": "to list what could go wrong in a project or decision and plan for it",
+  "ko": "프로젝트나 결정에서 잘못될 수 있는 일을 정리하고 대비하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "8dd19f1f0c4690ed30b186375a9946371ee57cdcb678ba51423dbd458d2efd0e": {
+  "en": "to write step-by-step instructions for a task the team repeats",
+  "ko": "팀이 반복하는 작업을 단계별 안내서로 남기고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "6e11c5d7daf0f5792ac56554e13de08caba1e0ac31d71011fc050eb7cb745245": {
+  "en": "to write a weekly or monthly progress report for your boss",
+  "ko": "상사에게 올릴 주간 보고나 월간 보고를 쓰고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "ba17c1ac037de3b566a16e45267bab3e4764823faea98ef05bf597eb786e6703": {
+  "en": "to compare vendors on cost and risk before you choose or renew",
+  "ko": "업체를 고르거나 재계약하기 전에 비용과 위험을 비교하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "08094946fb6bcf0156998dd5f9dfd54ea4b6c3d49cfe6cb57fe84d70df52de59": {
+  "en": "to compare your product with competitors' before deciding what to build",
+  "ko": "무엇을 만들지 정하기 전에 경쟁 제품과 비교하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "8cbe5b721842d3034a69d281db37dcd764fdaef5f4c731b32e62a663a58d496a": {
+  "en": "to review product metrics and find out what moved and why",
+  "ko": "제품 지표를 훑어보고 무엇이 왜 변했는지 알고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "a0f390d05a9af1cacfc7c416d74323c94b3b188b4a65ba222a3c97f69172800a": {
+  "en": "to think through a product idea with a partner who pushes back",
+  "ko": "제품 아이디어를 반론까지 들으며 함께 발전시키고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "ddc3546200e746db340d8a6a9a7df848ecf94992e1ddf3b428172dedc6f1e8e5": {
+  "en": "to build a product roadmap or change its priorities",
+  "ko": "제품 로드맵을 만들거나 우선순위를 다시 정하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "e91a5a05312b9bc15b203e531b5396d4c43dedb6a0f90fc9b6d7f3bee2545d10": {
+  "en": "to plan a sprint that fits the time your team really has",
+  "ko": "팀이 실제로 낼 수 있는 시간에 맞춰 스프린트를 계획하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "595f5c52b067bd5e70e70fe769410b0849d5f2788fa6d5baee9b6ed1847b377f": {
+  "en": "to tell leaders, engineers or customers how the product is going, each in their terms",
+  "ko": "제품 진행 상황을 경영진, 개발팀, 고객에게 맞게 각각 알리고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "72bd191264a67bdb777e5cce6d3f9287115648beeccc7c617a0b6808e0b27b13": {
+  "en": "to turn interview notes, surveys and feedback into ranked findings",
+  "ko": "인터뷰 기록, 설문, 고객 의견을 중요한 순서로 정리하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "23d9167f5c0d991dcb6112d8d39ab4635e8ba0b19cec1dd1e13554a4feb50a68": {
+  "en": "to turn a feature idea into a spec with goals, scope and success measures",
+  "ko": "기능 아이디어를 목표와 범위, 성공 기준이 담긴 기획서로 만들고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "38a44e9d7afd0d158904a93ef94b0764e7732a37908a75226c870d4c5144d9a6": {
+  "en": "to have Claude remember the people, projects and shorthand of your work",
+  "ko": "업무에서 쓰는 사람 이름, 프로젝트, 줄임말을 Claude가 기억하게 하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "d49f2a955bfbf2bf4999998847552283fa73e7896692b88aead5d62cb7336b34": {
+  "en": "to keep a simple to-do list that Claude can read and update",
+  "ko": "Claude가 함께 읽고 고칠 수 있는 간단한 할 일 목록을 쓰고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "c7184a65f68d0966b58d3ab6dcca005c814bbdfec3938504619e8da480321be5": {
+  "en": "to see everything about an existing customer in one brief",
+  "ko": "기존 고객사에 대한 정보를 한 번에 모아 보고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "1f3ef5ef9f6e004f7e7406b965c26a99b97788d0cf2c42d2ccf1f6d5631c127d": {
+  "en": "to plan how to grow a key account",
+  "ko": "중요한 고객사를 어떻게 키울지 계획을 세우고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "f666c3ff28021b648f7606cd10736d8868a24f8e23064ac9985559f8e53b0e40": {
+  "en": "to learn about a company or contact before you reach out",
+  "ko": "연락하기 전에 상대 회사나 담당자를 알아보고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "73d84d3edccd0d5e538c805143dde3d3f0f4a03d9026764e42bd030244068462": {
+  "en": "to rank your accounts by how much time they deserve",
+  "ko": "시간을 더 써야 할 고객사부터 순서를 매기고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "924a7c813c6cf09728ac2102ce44590344860cc00bd1a91dba2c697158dc8a73": {
+  "en": "to walk into a customer meeting knowing who is there and what to ask",
+  "ko": "고객 미팅에 누가 나오고 무엇을 물을지 미리 준비하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "223033150097a7fc5cbf36c94f289d7cda795fd9da3e64e3bdd073a04a3282ec": {
+  "en": "to turn call notes into a follow-up email and a list of next steps",
+  "ko": "통화나 미팅 메모를 후속 메일과 다음 할 일로 정리하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "123c76dfcdf97e2b0e47137387c35b9ea63205021ccbcd9e004d7806d2f3b387": {
+  "en": "to make the case for a deal and agree the steps to signing",
+  "ko": "계약까지 남은 단계와 구매 이유를 고객과 함께 정리하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "1956681733ee106c45bdb610473a3c37ebff29ebc298b87584bee417d7493ab9": {
+  "en": "to prepare for a deal where you are up against a competitor",
+  "ko": "경쟁사와 맞붙은 영업 건을 준비하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "f8a6c434238c611340ac646360b1c7f5cb6d6d2a9e8266f40cced1f0acba651c": {
+  "en": "to make a one-pager or deck for a particular customer",
+  "ko": "특정 고객에게 줄 한 장 소개서나 제안 자료를 만들고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "675280c5d86852afccceb2a30af738ab7ee45935614d0fb47733e1ba26938296": {
+  "en": "to find missing or outdated fields in your CRM",
+  "ko": "CRM에서 비었거나 오래된 정보를 찾고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "c6e4ca78dc37796235f32422a4fc498d63972aa3acf01fef9a536ae64c3d2977": {
+  "en": "to see whether a customer is happy or at risk before a review meeting",
+  "ko": "정기 점검 미팅 전에 고객사가 만족하는지 떠날 위험이 있는지 알고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "a99405d4e49f524adbe4006ab6d8f25eda3eb58864eb994d3cdc955702c13564": {
+  "en": "to pull real customer quotes on a topic from calls and emails",
+  "ko": "통화와 메일에서 주제별로 고객이 실제로 한 말을 뽑고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "1b54411442e606601e2291564f7fdc282ac1e7a45960e99863397501ed700954": {
+  "en": "to start a sales day knowing your meetings, deals and waiting emails",
+  "ko": "오늘의 고객 미팅과 영업 건, 답할 메일을 아침에 한 번에 보고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "7db31ec31f0fd46dd27e1376d9bdf2cd5ab1ced51afa47a9f996afe4593ecfd6": {
+  "en": "to see what a deal still needs before it can move forward",
+  "ko": "영업 건을 다음 단계로 넘기려면 무엇이 빠졌는지 알고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "18f1d2df33e8a90fd11a357c23d4fb8f48562f254c3f2fa59c67c2088ebce434": {
+  "en": "to check how healthy one deal is and what to do next",
+  "ko": "영업 건 하나의 성사 가능성과 다음 할 일을 점검하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "ab626a1d0e6089ae3c0e7af6da239d1e20acae76c85b452af1fd828cd166894b": {
+  "en": "to catch deals that have gone quiet or are slipping",
+  "ko": "연락이 끊겼거나 밀리고 있는 영업 건을 놓치지 않고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "dbf3349bf7b68cfbd247beb84a5c9989f0404986b695f6601edc4f4e117df0b7": {
+  "en": "to see what happens to your quota if a deal is delayed or lost",
+  "ko": "계약이 밀리거나 깨지면 목표 실적이 어떻게 되는지 보고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "166d5ba76c053cc3e989485bc50c7e08803e0ddcc008eaeba7ac2be77fc25c8c": {
+  "en": "to write a first email to a prospect that sounds personal",
+  "ko": "처음 연락하는 잠재 고객에게 보낼 맞춤 메일을 쓰고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "9d9c2aeb76d2b2256802a62ad5e13c48fb4670f5ab29a0571b5ce4dded268007": {
+  "en": "to wrap up a sales day with calls logged and tomorrow planned",
+  "ko": "오늘 통화를 기록하고 내일 할 영업 일을 정리하며 하루를 마치고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "9bf8d7aa156882c3eee2561f0e8fa39141eb47128d2fb266b7e0df418ffbde38": {
+  "en": "to find what else an existing customer might buy",
+  "ko": "기존 고객에게 더 팔 수 있는 것을 찾고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "ae9bb966b9b1363711cf4c7238d6c967832d2d8122adff3cee568058cead20fe": {
+  "en": "to write a sales forecast for a meeting with your manager",
+  "ko": "상사와의 회의에 쓸 매출 예측을 정리하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "ccbe33bd39e5a27e4b69a42eb2596068775f4473a9033115750b4cf520f26188": {
+  "en": "to answer a buyer who says it is too expensive or not the right time",
+  "ko": "비싸다거나 나중에 하겠다는 고객에게 할 말을 준비하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "ccfa14e1bd6e95741971b4742d83b6770c3a9955b792b6b2c83a236cbf1d4def": {
+  "en": "to go through unread customer emails and draft the replies",
+  "ko": "읽지 않은 고객 메일을 훑고 답장 초안을 만들고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "e0f13b1eb455e1baa361ae09339bbe6441266da79b4b92a13ef744b3d8e61c4e": {
+  "en": "to decide which new leads are worth your time first",
+  "ko": "새로 들어온 잠재 고객 중 누구부터 연락할지 정하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "c8403c69762d624d0998a20d6cfb17ccfad9a2b9a7b5dc3061b61db3c3db7089": {
+  "en": "to record a call or meeting in your CRM",
+  "ko": "통화나 미팅 내용을 CRM에 기록하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "6018ae71bfe90e52c4a23d5f4dfdd4d478f8a1fcb06e891d60da887c92a76e50": {
+  "en": "to see where your sales pipeline is stuck",
+  "ko": "영업 건이 어느 단계에서 막혀 있는지 보고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "e77c519cc8889bf649a617b8cd669ee070b2cf2c03fc3f8d0fa009902dfeef8d": {
+  "en": "to see which customer contracts are up for renewal and which are at risk",
+  "ko": "곧 갱신할 고객 계약과 해지 위험이 있는 계약을 알고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "1a775fe84ad659a5bf467f9511c1d92c87aba95c306e55d9a663be59a0beab96": {
+  "en": "to prepare for a one-on-one with a salesperson you manage",
+  "ko": "팀 영업 담당자와의 1:1 면담을 준비하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "3f0e7dca5719ccc6eaa54b2034f2f9c1ed5c7547c3a972ca8e179a7b29ae02c0": {
+  "en": "to decide which salesperson should take a new lead",
+  "ko": "새 잠재 고객을 어느 영업 담당자에게 맡길지 정하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "f980b24a343a27d1f277bb308c6b332d4bb6090a077c854c6557f9afce6b380d": {
+  "en": "to find a time with a customer and book the meeting",
+  "ko": "고객과 시간을 맞춰 미팅을 잡고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "905ff6cbca96117dc620b962985f11544809334a1dd33693fd0c2af7adde9495": {
+  "en": "to map who decides in a customer's company and whom you still need to meet",
+  "ko": "고객사에서 누가 결정하고 누구를 더 만나야 하는지 정리하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "f23b642f4ecfdb31e9bb004cb4f6cd170fecf35958f54fd8b682bb0b78651f01": {
+  "en": "to see your sales team's deals by person and stage",
+  "ko": "팀 전체 영업 건을 담당자와 단계별로 보고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "85c1417228af955792d2e90442e0526d9617640f95c64f8eda1503d3e3e4919d": {
+  "en": "to change a deal's stage, date or amount in your CRM",
+  "ko": "CRM에서 영업 건의 단계나 날짜, 금액을 바꾸고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "a59abff44d98d109d7bf2b52a84cc4c9bf49ae3688e28882118924c6e52219ce": {
+  "en": "to sum up a sales week: what closed, moved and slipped",
+  "ko": "이번 주에 성사되고 움직이고 밀린 영업 건을 정리하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "546c6c8cc327a6927d84a99c729ba755314b115cae4e56fd7ef5de58b60b19a0": {
+  "en": "to learn why you win some deals and lose others",
+  "ko": "왜 어떤 계약은 따고 어떤 계약은 놓치는지 알고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "5101e6612ca32ad8616600c3c678b1463b009352532ef00ee2b2241b754990d0": {
+  "en": "to see which paid ads work and which waste money",
+  "ko": "유료 광고 중 무엇이 효과 있고 무엇이 돈만 쓰는지 알고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "2ab7dba87ee726da56ad4e3f800c439032d572398a6846db39b9ac31e754b637": {
+  "en": "to read supplier bills and get them ready for your books",
+  "ko": "거래처 청구서를 읽어 장부에 올릴 수 있게 정리하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "5d7a7862a8fd1d476a40ad34413d48791cf2d434d8f7ba8f9cf0d88b71267b22": {
+  "en": "to set the look of the documents made for your business",
+  "ko": "우리 가게 문서에 쓸 색과 스타일을 정하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "51aa167d2915c282a4a9f82528450b143aa05db10a4d62f8e45595551bab59fb": {
+  "en": "to see how your business is doing on one page",
+  "ko": "사업이 어떻게 돌아가는지 한 장으로 보고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "9357dc355c67128e54a10e72ed4900c579f7b7b215dab44a2c41b4f01f222555": {
+  "en": "to turn an approved content plan into Canva posts and captions",
+  "ko": "정해 둔 콘텐츠 계획을 Canva 게시물과 문구로 만들고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "c8d36c33372d60960f6369bd1fb00d700615731232fb5066cd07ce45abe79ad5": {
+  "en": "to see whether you will run short of cash in the next 90 days",
+  "ko": "앞으로 90일 안에 돈이 모자라지 않을지 미리 보고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "47c2d89d7525debf90ca80ff5563cdf6b417d0c0a1c0e3a3f4e476535c6af6f6": {
+  "en": "to decide what to post and promote from what is selling",
+  "ko": "잘 팔리는 상품을 보고 무엇을 올리고 홍보할지 정하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "f06eb636e0c5a54eee8529c63f5cb76b3b744a06a4c6604cc03cd432efbfeadf": {
+  "en": "to understand a contract in plain words when you have no lawyer on staff",
+  "ko": "사내 변호사 없이 계약서의 위험한 조항을 쉬운 말로 알고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "2acf78108fc9db5b16be31dd0f36150b873ff2ebfb26fc9392f8b836ab8c586d": {
+  "en": "to keep customer records up to date from your email and calendar",
+  "ko": "메일과 일정에서 고객 정보를 뽑아 CRM을 최신으로 유지하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "d626654edf066e0c800451107a8cd724a909437e511e8f017a80380b398c6f0d": {
+  "en": "to sort job applications into a fair shortlist",
+  "ko": "지원서를 기준에 따라 평가해 추릴 사람을 정하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "0447955294a47fa8b6ae94ffef1e6b7c3d044c6d9a84f37ce2586f76df6305a0": {
+  "en": "to get through a full inbox and answer what matters first",
+  "ko": "쌓인 메일을 정리하고 중요한 것부터 답하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "dc6428fbd73f7490b1ca82383e6790245cdc97fed703dfbb6a5726806ab368d2": {
+  "en": "to know what to reorder and when, before you run out",
+  "ko": "재고가 떨어지기 전에 무엇을 언제 주문할지 알고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "4a266051d7d9a39891f596dbf9a048a1078321057850257ba8b9769c9dbc2835": {
+  "en": "to remind customers about unpaid invoices politely",
+  "ko": "돈을 아직 안 낸 고객에게 정중하게 독촉 메일을 보내고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "3b770c0248fe4babfa52cf40ddcb20f066e7df2b1311d84c0f1868116548733d": {
+  "en": "to write a job post with interview questions to match",
+  "ko": "채용 공고와 거기에 맞는 면접 질문까지 만들고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "cc8c185302229626979c38dd4b6600f1e58061943c1711b4a589882c0bb788e6": {
+  "en": "to build a list of companies that look like your best customers",
+  "ko": "지금 좋은 고객과 비슷한 회사를 찾아 연락 목록을 만들고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "029b736685f32a40521def55188acc2f5ffd376258a5794c48d02742e418a0b4": {
+  "en": "to know which HubSpot leads to call today",
+  "ko": "HubSpot 잠재 고객 중 오늘 누구에게 전화할지 정하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "d75152080e584dbce8cacf50c07e0e54d760e3a66c7fedebc2870c166c9c700d": {
+  "en": "to match your books with card and online payments at month end",
+  "ko": "월말에 장부와 카드, 온라인 결제 내역을 맞춰 보고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "0ce00c427fafbf198b1343fe5dce82536131844d54b4a641160011f4297a3e5b": {
+  "en": "to write sales emails that sound like you wrote them",
+  "ko": "내가 쓴 것 같은 말투로 영업 메일과 후속 메일을 쓰고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "a12244f244b5c22ea48e439062d15f1ad33fe8be3f17511b9a2220dc91b484b9": {
+  "en": "to check timesheets and overtime before you run payroll",
+  "ko": "급여를 지급하기 전에 근무 시간과 연장 수당을 확인하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "98e99d82f2358d9e8cab10460c15697bb602e8dfd53c30e8fcc6e950ec9060b0": {
+  "en": "to turn meeting notes or a request into a priced proposal",
+  "ko": "상담 메모나 요청서를 금액까지 담은 제안서로 만들고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "24b5aa457762735fe7781e6e09e6d32c1b418d7e4d2dc28ca2dc6642ba9849ae": {
+  "en": "to define a report once and run it again whenever you need it",
+  "ko": "보고서 양식을 한 번 정해 두고 필요할 때마다 다시 뽑고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "d736e715fd9eb8bbe31621db27034ba2e5fa591f10fe11c90edaf788e83aea3a": {
+  "en": "to see what customers say in reviews and reply to them",
+  "ko": "고객 리뷰에서 무슨 말이 나오는지 보고 답글을 달고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "03530ac9c05a1fc6a5b680aff6e1e76e0ec82cfa243f46f01a8659fe70824883": {
+  "en": "to help customers find your business in search and AI answers",
+  "ko": "검색과 AI 답변에서 우리 가게가 잘 나오게 하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "6670c92016d48525a5d2378d9f7b42d08f4926ba2f8e43e411f8e65117456ae2": {
+  "en": "to keep a steady calendar of social posts with captions and images",
+  "ko": "SNS 게시물을 문구와 이미지까지 갖춰 꾸준히 올리고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "c650674d2f669e59d129dc0e5dfe85fbecac005777117d40dbdce07232790411": {
+  "en": "to answer new inquiries quickly with a reply and meeting times",
+  "ko": "새 문의가 오면 답장과 미팅 시간을 빠르게 보내고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "1485894bc021626cb2f5ce48f7f5d4ea0138445d3c98faeb77c4e9c8e59aec0f": {
+  "en": "to get US tax papers and quarterly estimates ready for your accountant",
+  "ko": "미국 세금 신고 자료와 분기 예상 세액을 회계사에게 줄 수 있게 정리하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "cf07a08c123b6999214819c0e15b25969f73ccb37d5df32bc2356d63ac836129": {
+  "en": "to answer a customer email about an order or refund with the facts checked",
+  "ko": "주문이나 환불을 묻는 고객 메일에 내역을 확인해 답하고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "d53d625b0367a7bcc9aa0d7ecb1aacf9b6fdb7961a6aa2345943b6c913f00ad6": {
+  "en": "to find grants or bids you qualify for and draft the application",
+  "ko": "신청할 수 있는 지원금이나 입찰을 찾고 신청서 초안을 쓰고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "e42762cc93574d7679cfd756f1e50bf85b994eccfa5ffd8352bdce93cbd19102": {
+  "en": "to see whether your marketing and sales are really growing the business",
+  "ko": "마케팅과 판매가 실제로 성장에 도움이 되는지 알고 싶을 때",
+  "model": "claude-opus-5-6 (written directly in chat)",
+  "at": "2026-12-26"
+ },
+ "e83c3b0b1cc800f07ad032c985ef8749327df8d9a6c4185438eddd71385f013d": {
+  "en": "to audit and improve the CLAUDE.md files in my repository so they follow good templates",
+  "ko": "저장소의 CLAUDE.md 파일을 점검하고 품질을 높여 정리하거나 고치고 싶을 때",
+  "model": "claude-sonnet-5-5 (hand-written)",
+  "at": "2026-12-09"
+ },
+ "652116b0222a6f4e938c433bb184a154b1dc2b6e02b7a115fd2084a676294470": {
+  "en": "to make charts and publication-quality figures in Python with matplotlib, seaborn or plotly",
+  "ko": "matplotlib, seaborn, plotly로 차트를 만들고 논문 수준의 그림을 그리고 싶을 때",
+  "model": "claude-sonnet-5-5 (hand-written)",
+  "at": "2026-12-09"
+ },
+ "e664d31b54c0247861b48b1b9647e602ced7ca42300c2a66dda1fbf5d9ce4787": {
+  "en": "to make generative art with p5.js, such as flow fields and particle systems, with adjustable parameters",
+  "ko": "p5.js로 흐름장이나 파티클 시스템 같은 제너레이티브 아트를 만들고 매개변수를 조절하고 싶을 때",
+  "model": "claude-sonnet-5-5 (hand-written)",
+  "at": "2026-12-09"
+ },
+ "9e0863145322441e56d865ea80d9996a744521d6bf212e0a2d72ddbe40ee1e81": {
+  "en": "to apply Anthropic's official brand colors and typography to a document or artifact",
+  "ko": "문서나 결과물에 Anthropic 공식 브랜드 색상과 글꼴을 입히고 싶을 때",
+  "model": "claude-sonnet-5-5 (hand-written)",
+  "at": "2026-12-09"
+ },
+ "72cb3382b1b705ff241ad9c3d129a1c1e92d581871b2130d138457d91d64acca": {
+  "en": "to co-write documentation, proposals or technical specs step by step with Claude",
+  "ko": "문서, 제안서, 기술 명세를 Claude와 단계별로 함께 써 나가고 싶을 때",
+  "model": "claude-sonnet-5-5 (hand-written)",
+  "at": "2026-12-09"
+ },
+ "978e2c76b56db0ccefdbe5a393faf32d99da2858a890634d3a9668d0d6d6afc4": {
+  "en": "to create, read, or edit Word documents and templates with headings, tables, and page numbers",
+  "ko": "목차와 표, 쪽 번호가 들어간 Word 문서(.docx)를 만들거나 읽고 편집해야 할 때",
+  "model": "claude-sonnet-5-5 (hand-written)",
+  "at": "2026-12-09"
+ },
+ "9c1307dd3a5a8d2dbe38adeac740de42b8b71a51567a58609fc12afda36198bf": {
+  "en": "to write internal company communications like status reports, newsletters and leadership updates",
+  "ko": "상태 보고서, 사내 뉴스레터, 경영진 공유 같은 사내 커뮤니케이션 글을 쓰고 싶을 때",
+  "model": "claude-sonnet-5-5 (hand-written)",
+  "at": "2026-12-09"
+ },
+ "34d0650979d76e3c169b3b81702d4005865a34a3f48ba110517a59892470d6f1": {
+  "en": "to build an MCP server so an LLM can use an external API or service",
+  "ko": "LLM이 외부 API나 서비스를 쓸 수 있도록 MCP 서버를 만들고 싶을 때",
+  "model": "claude-sonnet-5-5 (hand-written)",
+  "at": "2026-12-09"
+ },
+ "f30b3ba040d1211f79d5296b45ee0065dfb935097144befd4bbb0c272514242c": {
+  "en": "to create, edit, or extract text from PowerPoint slide decks and presentations",
+  "ko": "PowerPoint 발표 슬라이드를 만들거나 편집하고 내용을 뽑아내고 싶을 때",
+  "model": "claude-sonnet-5-5 (hand-written)",
+  "at": "2026-12-09"
+ },
+ "db514f3a39c75534e6a2c60b67675edfa5203e2513982727ec8d52308328bf35": {
+  "en": "to build a new reusable Claude capability from scratch, then test and improve how well it performs",
+  "ko": "Claude에 새 기능 모듈을 처음부터 만들고 얼마나 잘 동작하는지 측정하며 다듬고 싶을 때",
+  "model": "claude-sonnet-5-5 (hand-written)",
+  "at": "2026-12-09"
+ },
+ "bf4abbcced0e2012a12e106461072a298b3db99694cd99ff7b2a2d29d95bde34": {
+  "en": "to make an animated GIF that fits Slack size limits, like an emoji or reaction clip",
+  "ko": "슬랙에 올릴 수 있도록 용량과 크기 제한에 맞는 움직이는 GIF를 만들고 싶을 때",
+  "model": "claude-sonnet-5-5 (hand-written)",
+  "at": "2026-12-09"
+ },
+ "77695c56beb62e0b526cebe66b1bfc03d6bea5fdff094884f1cbe355fe5f5fd7": {
+  "en": "to apply a ready-made color and font theme to slides, docs, reports or HTML pages",
+  "ko": "슬라이드, 문서, 보고서, HTML 페이지에 미리 만들어진 색상과 글꼴 테마를 적용하고 싶을 때",
+  "model": "claude-sonnet-5-5 (hand-written)",
+  "at": "2026-12-09"
+ },
+ "429b248ab488acb0825569647235370ca45a98efc13af28e0e8e6ee97846231c": {
+  "en": "to build complex multi-component claude.ai HTML artifacts with React, Tailwind CSS and shadcn/ui",
+  "ko": "React, Tailwind CSS, shadcn/ui로 여러 컴포넌트로 된 복잡한 claude.ai HTML 아티팩트를 만들고 싶을 때",
+  "model": "claude-sonnet-5-5 (hand-written)",
+  "at": "2026-12-09"
+ },
+ "c121dc322bc098a7c96616e006deca7531aeec22bdcbe001fc5f45beed614179": {
+  "en": "to test a local web app's frontend with Playwright and capture screenshots and browser logs",
+  "ko": "로컬 웹 앱의 프론트엔드를 Playwright로 테스트하고 스크린샷과 브라우저 로그를 확인하고 싶을 때",
+  "model": "claude-sonnet-5-5 (hand-written)",
+  "at": "2026-12-09"
+ },
+ "0e0be798091f2d22e17471e8d9d5c2261f7e21fed226eeb92650bb48ec0271db": {
+  "en": "to open, edit, clean up, or create Excel spreadsheets and CSV files",
+  "ko": "Excel이나 CSV 표 파일을 열어 수정하고 정리하거나 새로 만들고 싶을 때",
+  "model": "claude-sonnet-5-5 (hand-written)",
+  "at": "2026-12-09"
+ },
+ "eebaf2c890c5db1249b96e0b4463dd4e5a767bb593a52c5916a3579740231038": {
+  "en": "to read, merge, split, or extract text and tables from PDF files",
+  "ko": "PDF에서 텍스트와 표를 뽑거나 여러 PDF를 합치고 나누고 싶을 때",
+  "model": "claude-sonnet-5-5 (hand-written)",
+  "at": "2026-12-09"
  }
 }

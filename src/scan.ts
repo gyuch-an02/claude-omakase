@@ -18,6 +18,19 @@ export interface SkillScan {
   findings: SafetyFinding[];
 }
 
+// Paths a skill uses for its own files. Other folders ("src/", "examples/") are mostly the user's project.
+const OWN_FILE_RE = /(?<![\w./-]|(?:'s|\bits)\s`?)(?:\.\/)?((?:scripts|references?|assets)\/[\w./-]+\.[a-z0-9]{1,5})\b/g;
+
+/**
+ * Files SKILL.md points to that `has` does not know. Empty unless at least two, and half of
+ * all it mentions, are absent: a single odd path is usually an example or an output file.
+ */
+export function missingReferences(skillMd: string, has: (path: string) => boolean): string[] {
+  const mentioned = [...new Set([...skillMd.matchAll(OWN_FILE_RE)].map((m) => m[1]!))].filter((p) => !p.includes(".."));
+  const missing = mentioned.filter((p) => !has(p));
+  return missing.length >= 2 && missing.length * 2 >= mentioned.length ? missing : [];
+}
+
 export function scanSkillDir(root: string): SkillScan {
   const critical: SafetyFinding[] = [];
   const warnings: SafetyFinding[] = [];
