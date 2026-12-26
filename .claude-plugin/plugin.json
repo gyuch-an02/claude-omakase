@@ -1,7 +1,7 @@
 {
   "name": "omakase",
   "displayName": "Omakase",
-  "version": "0.9.7",
+  "version": "0.10.0",
   "description": "An omakase chef for your Claude skills: notices what you do, offers the one skill that fits, installs it after your yes, and checks the skills you already have.",
   "author": {
     "name": "gyuch-an02",
