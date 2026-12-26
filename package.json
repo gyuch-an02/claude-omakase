@@ -1,7 +1,7 @@
 {
   "name": "claude-omakase",
-  "version": "0.9.7",
-  "description": "Skill Suggester MCP for Claude — proactive omakase-style skill discovery, installation, and generation.",
+  "version": "0.10.0",
+  "description": "An omakase chef for your Claude skills: picks the one that fits, installs it after your yes, and checks the ones you already have.",
   "license": "MIT",
   "type": "module",
   "main": "dist/server.js",

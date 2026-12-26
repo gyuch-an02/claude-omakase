@@ -9,6 +9,8 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.10.0] — 2026-12-26
+
 ### Changed
 - **The plugin is now called `omakase`** (`/plugin install omakase@omakase`). Claude Code reserves plugin names starting with `claude-` for Anthropic, which kept the plugin out of Anthropic's directory. A `renames` entry moves existing installs over. If yours is reported as missing, run the new install command once. The npm package and the repository keep their names.
 
