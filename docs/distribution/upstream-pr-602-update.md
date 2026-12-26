@@ -1,3 +1,5 @@
+> Historical draft from the May 2026 hackathon. Its commands, numbers and workflow are out of date; see the [README](../../README.md).
+
 # Upstream PR #602 Description Update
 
 Target:

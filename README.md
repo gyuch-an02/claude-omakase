@@ -20,24 +20,39 @@
 
 <p align="center">
   <a href="#install"><b>Install</b></a> ·
-  <a href="#how-it-works"><b>How it works</b></a> ·
+  <a href="#first-use"><b>First use</b></a> ·
   <a href="#manage-your-skills"><b>Manage your skills</b></a> ·
+  <a href="#remove-omakase"><b>Remove</b></a> ·
   <a href="docs/TRUST.md"><b>Trust</b></a> ·
   <a href="README.ko.md"><b>한국어</b></a>
 </p>
 
+<p align="center">
+  <img src="assets/hero.gif" alt="npx claude-omakase tui: choose documents and hiring as your work, skip the Word documents card, install Anthropic's interview questions skill." width="720">
+</p>
+
 ## Try it before you install anything
+
+Tell it what you do and go through skills that fit, one card at a time. It installs only the ones you say yes to:
+
+```bash
+npx claude-omakase@latest tui
+```
+
+Run it in a terminal. It needs [Node.js](https://nodejs.org/) 20.12 or later.
+
+Already have skills? Check them:
 
 ```bash
 npx claude-omakase@latest check
 ```
 
 <p align="center">
-  <img src="assets/check.gif" alt="npx claude-omakase check prints a bill: 12 skills, about 1,705 tokens of descriptions, 284 files read, and one script that sends AWS credentials to a web address." width="760">
+  <img src="assets/check.gif" alt="npx claude-omakase check prints a bill: 11 skills, about 1,635 tokens of descriptions, 283 files read, and one skill marked as a password leak risk." width="760">
 </p>
 
 It reads every file of every skill in your personal skills folder, whoever installed it,
-and prints the bill: what the descriptions cost, which lines you should look at, and one
+and prints the bill: what the descriptions cost, which skills need a look and what could go wrong, and one
 thing to do next. It changes nothing and sends nothing. (The `free-seo-booster` skill in
 the recording is a fake we planted.)
 
@@ -51,48 +66,21 @@ there, many copying popular names. `check` looks for the way that loader hides, 
 own `node_modules`. We tested it on a harmless imitation, never on the real files. The loader replaces itself
 with a clean copy after it runs, so if you ran such a skill, follow JFrog's cleanup steps even when `check` finds nothing.
 
-## What the chef serves
-
-Tell Claude what you do and the first course changes:
-
-| You | First on the counter |
-|---|---|
-| **Researcher** | `paper-lookup` searches PubMed, arXiv, OpenAlex and 15 more · `academic-paper-review` reviews a paper like a referee · `jupyter-notebook` |
-| **Office, school, everyday** | Word, Excel and PowerPoint skills from Anthropic · `humanizer` edits drafts that sound like AI |
-| **Developer** | `quick-review` for diffs · `playwright` for browser tests (frontend) · Azure diagnostics (DevOps) · security hardening |
-
-Every pick shows whether it is human-verified, from an official source, or community-made
-before you choose. Roles live in [`profiles/`](profiles/); adding yours is one JSON file.
-
-<!-- ──────────────────────────────────────────────────────────────── -->
-
-## How it works
-
-*An evening at the counter.*
-
-*Omakase* means "I'll leave it to you": the chef chooses each course for you.
-Claude Omakase gives Claude that job for skills. It is three small pieces: a
-behavior skill (`omakase-chef`) that tells Claude how to act, an MCP server that
-finds, installs and removes skills, and three hooks that notice when it's worth
-speaking up.
-
-| The chef… | What Omakase does | What runs it |
-|---|---|---|
-| **watches the counter** | Notices when you repeat the same task three times, or ask for something an established skill does. Silent by default: at most one unprompted nudge per session. | repetition + suggest hooks |
-| **starts a new guest with a first course** | In a fresh setup, offers a four-skill starter pack as a checkbox picker. | session-start hook → `recommend_skills` |
-| **serves one dish at a time** | Picks the single best match and offers just that one: *Install / Not now / Never recommend*. | `find_skill` → `offer_skill` |
-| **waits for your nod** | Tells you first whether the skill is human-verified, from an official source, or community-made, and installs only after you say yes. | `offer_skill` → `install_skill` |
-| **cooks off the menu** | When nothing in the catalog fits, drafts a new `SKILL.md` for your task. | `propose_new_skill` |
-| **clears the plates you're done with** | Asks before removing a skill it installed that you haven't used in 30+ days. Never touches skills you wrote or got elsewhere. | session-start hook → `uninstall_skill` |
-| **remembers the regular** | Keeps your role and tools, and never re-offers what you turned down for good. | `set_profile`, `offer_skill` |
-
-Every step asks first. Nothing is installed or removed without your yes.
-
-**Search that speaks your language.** `find_skill` ranks the catalog with a **character n-gram index** (it matches Korean inflections like `크롤링해서` without a particle table), then returns 15 one-line candidates and lets **Claude rerank them by reading the descriptions** — so a query like `웹사이트 크롤링` or "scrape a site" both land on the right web-scraping skill, even when its description is in the other language. Search only has to surface the answer somewhere in the top few; Claude (already in the loop) picks the best fit — no extra model at serving time.
-
 ## Install
 
-### Paste this into Claude Code
+You need Claude Code and Node.js 20.12 or later. In Claude Code, type these two lines, one at a time:
+
+```
+/plugin marketplace add gyuch-an02/claude-omakase
+/plugin install omakase@omakase
+```
+
+Then restart Claude Code. The tools, the chef skill and the three hooks all come with the plugin.
+
+<details>
+<summary>Other ways to install: let Claude do it, in one line, or without the plugin</summary>
+
+**Let Claude do it.** Paste this into Claude Code:
 
 ```text
 Install the omakase plugin. Run exactly these two commands, nothing else:
@@ -106,56 +94,25 @@ in my next session.
 
 It runs the same two commands as the section below — read it before you paste it, as with any prompt that runs commands.
 
-### As a Claude Code plugin (recommended)
-
-One command installs everything — the MCP server, the omakase-chef skill, and all three proactive hooks, auto-registered:
-
-```
-/plugin marketplace add gyuch-an02/claude-omakase
-/plugin install omakase@omakase
-```
-
-On Claude Code 2.1.275 or later one line does both:
+**One line**, on Claude Code 2.1.275 or later:
 
 ```
 /plugin install omakase --marketplace gyuch-an02/claude-omakase
 ```
 
-Installed before 0.10.0? The plugin was called `claude-omakase` then. Claude Code moves you to the new name when the marketplace updates; if it reports the plugin as missing, run `/plugin install omakase@omakase` once.
-
-Restart Claude Code and ask “Run Omakase’s `doctor_skills` tool.” A health report confirms the MCP server is connected, even when it lists zero skills. To check hook registration, open `/hooks` and look for Omakase under `SessionStart`, `PostToolUse`, and `UserPromptSubmit`.
-
-The plugin registers these hooks automatically. No `settings.json` editing, no separate installer.
-
-### Manual install (Claude Desktop / other MCP hosts, or à la carte)
+**Without the plugin** (Claude Desktop, other MCP hosts, or only some of the parts):
 
 ```bash
-# 1. Install the omakase-chef skill + copy the hooks
+# 1. Copy the chef skill and the hooks
 npx -y -p claude-omakase@latest claude-omakase-install
 
-# 2. Add the MCP server to your Claude Code config
-claude mcp add omakase -- npx -y claude-omakase@latest
+# 2. Add the MCP server to Claude Code, for all your projects
+claude mcp add --scope user omakase -- npx -y claude-omakase@latest
 ```
 
-The manual path copies the hooks but **does not register them** — opt in by pasting the printed snippet into your `settings.json` (see [Proactive hooks](#proactive-hooks-optional)). Don't combine both paths: the plugin already registers the hooks, so adding the snippet too would run every hook twice.
+This copies the hooks but **does not register them**. To turn them on, paste the printed snippet into your `settings.json` (see [Proactive hooks](#proactive-hooks)). Choose either the plugin or this: with both, every hook runs twice.
 
-**Requirements:** Node.js 20.12+, Claude Code (or another MCP host that supports stdio servers).
-
-### Host support matrix
-
-| Capability | Claude Code (plugin) | Claude Code (manual) | Claude Desktop / Cursor / Gemini CLI / other stdio MCP hosts |
-|---|---|---|---|
-| MCP tools (`find_skill`, `install_skill`, `doctor_skills`, etc.) | Yes | Yes | Yes |
-| Interactive checkbox/choice picker (`elicitation`) | Yes (host-dependent) | Yes (host-dependent) | Falls back loudly to text checklist/choices when unsupported |
-| Deterministic CLI hooks (`SessionStart`, `PostToolUse`, `UserPromptSubmit`) | Auto-registered | Opt-in (`settings.json`) | Not supported by host — uses MCP `instructions` + Prompts (`omakase_session_start`, `omakase_check_health`, `omakase_suggest`) |
-| Skill install destination & auto-activation | `$CLAUDE_CONFIG_DIR/skills/` (auto-loads next session) | `$CLAUDE_CONFIG_DIR/skills/` (auto-loads next session) | Writes to `$CLAUDE_CONFIG_DIR/skills/` (or `CLAUDE_OMAKASE_SKILLS_DIR`); host auto-loading depends on client |
-
-Skills land in the folder Claude Code reads. Chats on claude.ai and Cowork use the skills of your claude.ai account instead, so to use one there, upload it at [claude.ai/customize/skills](https://claude.ai/customize/skills/yours).
-
-<details>
-<summary>Manual MCP config (Claude Desktop or other hosts)</summary>
-
-Add this to your MCP host config file and restart the host:
+For Claude Desktop or another host, add this to its MCP config file and restart it:
 
 ```json
 {
@@ -170,87 +127,97 @@ Add this to your MCP host config file and restart the host:
 
 </details>
 
-## Use cases
+Installed before 0.10.0? The plugin was called `claude-omakase` then. Claude Code moves you to the new name when the marketplace updates; if it reports the plugin as missing, run `/plugin install omakase@omakase` once.
 
-*A night at the counter, course by course.*
+## First use
 
-### 1. First session — onboarding from zero
+Tell Claude what you do and ask for a skill, in your own language:
 
-```
-You:     (start a new Claude session, no skills installed)
-Claude:  New here — want to set up a starter pack? I'll pop up a picker.
-         → [native checkbox dialog appears]
-            [x] Quick Review     — one-line, severity-tagged diff feedback
-            [x] Understand Anything — deep explanations that lead with WHY
-            [ ] Grill Me         — stress-test a plan by getting interviewed
-            [ ] Write a Skill    — turn a workflow into a new skill
-You:     (check two boxes, submit)
-Claude:  Installed Quick Review and Understand Anything to ~/.claude/skills/. Active next session.
-```
+> I'm a teacher. Which skill should I start with?
 
-On clients with MCP elicitation (e.g. Claude Code), `recommend_skills` shows a **real interactive checkbox dialog** and installs exactly what you check. The same tool drives this for both a brand-new user (the full pack) and a returning user with gaps (just the missing staples). On clients without elicitation it says so and returns the skills as a Markdown checklist for you to pick from.
+A picker opens. Check the skills you want, or none. In Claude Code they work right away; if one does not show up, type `/reload-skills`.
 
-### 2. Repeated manual work — proactive nudge
+After that, just work. More things you can say:
 
-```
-You:     (run `git diff`, review by hand; repeat across three PRs in one session)
-Claude:  You've reviewed three diffs by hand this session. There's a Quick Review skill
-         that gives one-line severity-tagged feedback — want me to install it?
-You:     yes
-Claude:  Done. Say "review this diff" next session to use it.
-```
+| Say | What happens |
+|---|---|
+| "Every Friday I turn meeting notes into a summary email" | Claude looks for a skill that does it and offers one |
+| "Make a skill for that" | Claude writes a new one with you |
+| "Are my skills safe?" | Claude scans the files of your personal skills and tells you what to look at |
+| "Remove the humanizer skill" | Claude asks first, then removes it |
 
-### 3. Intent in your prompt — suggestion without asking
+**Not working?** Ask Claude to "run Omakase's `doctor_skills` tool". A report means Omakase is connected, even with no skills installed. To check the hooks, open `/hooks` and look for Omakase under `SessionStart`, `PostToolUse` and `UserPromptSubmit`.
+
+## Remove Omakase
 
 ```
-You:     I need to automate browser testing across Chrome and Firefox
-Claude:  That lines up with a browser-testing skill in the catalog (not installed yet) —
-         want me to add it? (otherwise I'll just help directly)
+/plugin uninstall omakase@omakase
+/plugin marketplace remove omakase
 ```
 
-### 4. Nothing matches — draft a new skill
+Skills you installed through it stay. To remove those too, run `npx claude-omakase@latest tui` first and remove them there.
 
-```
-You:     I keep reformatting our weird internal changelog format by hand
-Claude:  No catalog skill covers that. Want me to draft one? I'll write a SKILL.md
-         tailored to your changelog format and we'll iterate.
-```
-
-### 5. Clearing the plates — skills you stopped using
-
-```
-         (a new session; you installed csv-cleaner two months ago and haven't used it since)
-Claude:  You haven't used the csv-cleaner skill in over a month. Want me to uninstall it
-         to keep things tidy, or keep it?
-You:     drop it
-Claude:  Removed csv-cleaner and its install receipt.
-```
-
-Say "keep it" and nothing happens; that skill isn't asked about again for 30 days.
-Skills you wrote yourself are never part of this. See [Manage your skills](#manage-your-skills) for the exact rules.
-
-### 6. Manage it all yourself
+<details>
+<summary>Manual installs and leftover files</summary>
 
 ```bash
-npx claude-omakase tui
+# manual install only
+claude mcp remove omakase
+rm -rf ~/.claude/skills/omakase-chef ~/.claude/hooks/omakase
+# then delete the omakase entries under "hooks" in ~/.claude/settings.json
+
+# Omakase's own data: profile, install receipts, cached catalog, hook state.
+# The first line moves your backups to ~/omakase-backups; if that fails, nothing is deleted.
+{ [ ! -d ~/.local/share/claude-omakase/backups ] || mv ~/.local/share/claude-omakase/backups ~/omakase-backups; } &&
+rm -rf ~/.config/claude-omakase ~/.local/share/claude-omakase ~/.cache/claude-omakase ~/.claude/omakase-state
 ```
 
-An interactive terminal app to **list** installed skills, **health-check** them,
-**update** them from the catalog, and **remove** the ones Omakase installed, all
-with arrow keys and checkboxes.
+`~/.local/share/claude-omakase/backups/` holds copies of skills you wrote or edited, saved when Omakase updated or removed them. They may be the only copies left, so keep the first line.
 
-## Starter pack
+</details>
 
-When you have no skills installed, `recommend_skills` returns four universally useful skills:
+## What the chef serves
 
-| Skill | What it does |
+Tell Claude what you do and the first course changes:
+
+| You | First on the counter |
 |---|---|
-| **Grill Me** | Stress-tests your plans — Claude interviews you relentlessly, one hard question at a time |
-| **Understand Anything** | Deep explanations of code, systems, or concepts, leading with WHY |
-| **Write a Skill** | Turns any recurring workflow into a reusable Claude skill |
-| **Quick Review** | Fast, severity-tagged code review (`🔴 bug`, `🟡 perf`, `🔵 style`) |
+| **Office, school, everyday** | Word, Excel and PowerPoint skills from Anthropic · a PDF skill |
+| **Legal** | contract review · NDA check · Word and PDF files |
+| **HR** | interview questions and scorecards · offer letters · performance reviews · Word files |
+| **Accounting and finance** | budget differences · matching books to bank records · financial statements · Excel files |
+| **Sales, customer support** | customer meeting prep, first sales emails, follow-ups from call notes and slides · customer replies, sorting support requests and help articles |
+| **Product planning** | product specs · roadmaps · user interview summaries · slides |
+| **Marketing, design** | social posts, web page copy and content plans · better-looking web pages, a website design check and themes |
+| **Research, data analysis** | `paper-lookup` searches PubMed, arXiv, OpenAlex and 15 more, `academic-paper-review` reviews a paper like a referee, charts · charts, Excel files and faster SQL queries |
+| **Developer** | finding the cause of a bug and tidy Git commits · web page design and testing (frontend) · Docker, Terraform and deployment (DevOps) · hardening code and security reviews (security) |
 
-Install any of them: *"Install the Grill Me skill"* → Claude calls `install_skill("grill-me")`.
+After those, Claude's picker adds general skills. Everyone is offered **Grill Me** (hard questions about your plan) and **Understand Anything** (clear explanations). Marketing, design, research, data and developer roles also see **Write a Skill** (turns a repeated task into a skill). Data and developer roles also see **Quick Review** (code review).
+
+Every pick shows whether it is human-verified, from an official source, or community-made
+before you choose. Roles live in [`profiles/`](profiles/); adding yours is one JSON file.
+
+## How it works
+
+*An evening at the counter.*
+
+*Omakase* means "I'll leave it to you": the chef chooses each course for you.
+Claude Omakase gives Claude that job for skills. It is three small pieces: a
+behavior skill (`omakase-chef`) that tells Claude how to act, an MCP server that
+finds, installs and removes skills, and three hooks that notice when it's worth
+speaking up.
+
+| The chef… | What Omakase does | What runs it |
+|---|---|---|
+| **watches the counter** | Notices when you run the same command three times, edit the same document in three sessions, create a third numbered or dated file (`quiz3.txt`), say "I keep doing this by hand", or ask for something an established skill does. Silent by default: each kind of nudge appears at most once per session. | repetition + suggest hooks |
+| **starts a new guest with a first course** | Asks what you do and offers a starter pack as a checkbox picker, with skills for your role first. Asks at most once a month, and stops once you answer the picker. | session-start hook → `recommend_skills` |
+| **serves one dish at a time** | Picks the single best match and offers just that one: *Install / Not now / Never recommend*. | `find_skill` → `offer_skill` |
+| **waits for your nod** | Tells you first whether the skill is human-verified, from an official source, or community-made, and installs only after you say yes. | `offer_skill` → `install_skill` |
+| **cooks off the menu** | When nothing in the catalog fits, writes a new skill for your task with you. | `propose_new_skill` |
+| **clears the plates you're done with** | Asks before removing a skill it installed that you haven't used in 30+ days. Never touches skills you wrote or got elsewhere. | session-start hook → `uninstall_skill` |
+| **remembers the regular** | Keeps your role and tools, and never re-offers what you turned down for good. | `set_profile`, `offer_skill` |
+
+Every step asks first. Nothing is installed or removed without your yes.
 
 ## Manage your skills
 
@@ -273,7 +240,7 @@ one-per-session nudge as any other suggestion. Nothing is removed unless you say
 **Yours stay yours.** A skill without an Omakase receipt (one you wrote, copied,
 or installed with another tool) is reported as `unmanaged`. It is never offered
 for clearing and never overwritten by an update, and `uninstall_skill` refuses
-it unless you explicitly confirm. There is no backup, so Omakase won't guess.
+it unless you explicitly confirm. A copy goes to a backup folder first.
 
 **Health check.** `doctor_skills` (or the TUI) reports one status per skill:
 
@@ -281,50 +248,42 @@ it unless you explicitly confirm. There is no backup, so Omakase won't guess.
 |---|---|
 | `healthy` | `SKILL.md` is present and non-empty, and Omakase installed it |
 | `needs_setup` | Intact, but a binary or environment variable it needs is missing; comes with the setup commands |
+| `incomplete` | `SKILL.md` points to files that are not in the skill's folder, so parts of it may not work; update it |
 | `broken` | `SKILL.md` is missing or empty; reinstall it |
 | `unmanaged` | Not installed by Omakase; listed, not counted as an issue |
 
 It also warns when a `SKILL.md` has no frontmatter `description`, since Claude
 uses that line to decide when to trigger the skill.
 
-**The bill.** `npx claude-omakase check` prints a one-page summary of every personal skill: listing size, risky lines, broken installs, and one next step. In a session, ask "are my skills safe?" and Claude runs the same scan through `doctor_skills`. For how often each skill is used, Claude Code has `/skill-doctor`.
+**The bill.** `npx claude-omakase check` prints a one-page summary of every personal skill: listing size, what could go wrong ("Password leak risk", with the file and line), installs that are broken or incomplete, and one next step. In a session, ask "are my skills safe?" and Claude runs the same scan through `doctor_skills`. For how often each skill is used, Claude Code has `/skill-doctor`.
 
-### Terminal UI
+### In the terminal
 
-A terminal UI for the day-to-day lifecycle, no Claude session required:
+You can do all of this without a Claude session:
 
 ```bash
-npx claude-omakase tui      # or: omakase tui
+npx claude-omakase@latest tui
 ```
 
-It shows a health dashboard for every installed skill and lets you act on them:
+The first time, it asks what you do (pick as many as fit) and brings up to six skills, one at a time. You say yes or no to each. If you already have skills, it starts with the ones that need a decision. After that you can:
 
-```
-┌  🍱  Claude Omakase — skill manager
-│
-◇  4 installed · 2 healthy · 1 need attention ───────────╮
-│      Skill                  SKILL.md  Receipt  Catalog │
-│   ──────────────────────────────────────────────────── │
-│   ✅  quick-review           ✓         ✓        ✓       │
-│   🔄  grill-me               ✓         ✓        update! │
-│   ⚠️  understand-anything    ✗ missing ✓        ✓       │
-│   👤  my-release-notes       ✓         — yours  —       │
-╰────────────────────────────────────────────────────────╯
-│
-◇  What would you like to do?
-│  ● Re-run health check
-│  ○ Install skill(s) from catalog (search)
-│  ○ Update skill(s) from catalog
-│  ○ Remove skill(s)
-│  ○ Quit
-```
+- **See all** your skills, grouped into the ones that need a look, the ones Omakase installed and your own. "See why" shows the command behind a warning. It also tells you when the catalog now installs a skill from a different source than the one you got (a new pinned commit, a moved file). A skill that tracks a branch changes upstream without being flagged.
+- **Install** skills you find by keyword, with the same ranking as `find_skill`. Safety notes and setup commands are printed after each install.
+- **Update** any skill Omakase installed that is still in the catalog. This downloads its files again, and asks before replacing files you edited.
+- **Remove** any skill, after you confirm. One you wrote or edited is copied to a backup folder first.
 
-- **Health check**: the statuses above, plus 🔄 when the catalog now installs a skill from a different source than the one you got (a new pinned commit, a moved file). A skill that tracks a branch changes upstream without being flagged. Your own skills show as 👤 *yours*.
-- **Install**: search the catalog by keywords (same ranking as `find_skill`) and install picked matches (multi-select). Safety notes and setup commands are printed after each install.
-- **Update**: re-downloads selected skills' files from the catalog (multi-select). Lists every skill Omakase installed that is still in the catalog, flagged ones first.
-- **Remove**: deletes selected skills and their receipts, with a confirmation prompt. Only skills Omakase installed are listed.
+`npx claude-omakase@latest --help` lists every command.
 
-The same operations are available to Claude as the `find_skill`/`install_skill`, `doctor_skills`, `update_skill`, and `uninstall_skill` MCP tools.
+## Other apps
+
+| Capability | Claude Code (plugin) | Claude Code (manual) | Claude Desktop / Cursor / Gemini CLI / other stdio MCP hosts |
+|---|---|---|---|
+| MCP tools (`find_skill`, `install_skill`, `doctor_skills`, etc.) | Yes | Yes | Yes |
+| Interactive checkbox/choice picker (`elicitation`) | Yes (host-dependent) | Yes (host-dependent) | Falls back loudly to text checklist/choices when unsupported |
+| Deterministic CLI hooks (`SessionStart`, `PostToolUse`, `UserPromptSubmit`) | Auto-registered | Opt-in (`settings.json`) | Not supported by host — uses MCP `instructions` + Prompts (`omakase_session_start`, `omakase_check_health`, `omakase_suggest`) |
+| Where skills go and when they work | `$CLAUDE_CONFIG_DIR/skills/`, usable in the same session (`/reload-skills` if one does not show up) | `$CLAUDE_CONFIG_DIR/skills/`, usable in the same session (`/reload-skills` if one does not show up) | Writes to `$CLAUDE_CONFIG_DIR/skills/` (or `CLAUDE_OMAKASE_SKILLS_DIR`); whether and when they load depends on the client |
+
+Skills land in the folder Claude Code reads. Chats on claude.ai and Cowork use the skills of your claude.ai account instead, so to use one there, upload it at [claude.ai/customize/skills](https://claude.ai/customize/skills/yours).
 
 ## MCP tools
 
@@ -335,32 +294,26 @@ The same operations are available to Claude as the `find_skill`/`install_skill`,
 | `install_skill` | Download and install a skill (the whole skill directory, not just `SKILL.md`) to `~/.claude/skills/<id>/`, after a safety lint; reports missing prerequisites with setup commands |
 | `recommend_skills` | Ranked suggestions based on your profile, context, and install state. With no context it drives **starter-pack onboarding** (full pack for a new user, missing staples for a returning one) via a real checkbox picker (MCP elicitation), or a Markdown checklist on clients without it |
 | `list_installed_skills` | List installed skills and install receipts |
-| `doctor_skills` | Health report per skill: `healthy` / `needs_setup` / `broken` / `unmanaged`, catalog presence, whether an update is available, missing prerequisites, listing size, and lines that match a risky pattern |
+| `doctor_skills` | Health report per skill: `healthy` / `needs_setup` / `incomplete` / `broken` / `unmanaged`, catalog presence, whether an update is available, missing prerequisites, listing size, and lines that match a risky pattern |
 | `update_skill` | Re-download a skill Omakase installed from the catalog and refresh its receipt; never overwrites your own skills |
 | `uninstall_skill` | Remove a skill Omakase installed and its receipt; refuses skills it didn't install unless you confirm (`force`) |
 | `set_profile` | Save your role, languages, and tools so recommendations improve over time |
-| `propose_new_skill` | Draft a new SKILL.md from scratch using MCP sampling; never overwrites an existing skill |
+| `propose_new_skill` | Check and save a new `SKILL.md` that Claude wrote with you; never overwrites an existing skill |
 
-## Proactive hooks (optional)
+## Proactive hooks
 
 Three [Claude Code hooks](https://docs.claude.com/en/docs/claude-code/hooks) make discovery deterministic instead of relying on Claude noticing on its own. **Plugin installs register them automatically** (`hooks/hooks.json`) — skip this section. On the manual path, the installer copies them to `~/.claude/hooks/omakase/` (a stable path) but **never registers them for you** — you opt in by pasting the snippet it prints into your `settings.json`.
 
 | Hook | Event | What it does |
 |---|---|---|
-| `omakase-session-start.mjs` | `SessionStart` | At the start of a fresh session (`startup`/`clear`, not resume), does at most one thing: if a skill Omakase installed has gone unused for 30+ days, asks Claude to offer clearing it; otherwise, if your starter pack is incomplete, tells Claude to run the chef's onboarding routine, so new users get the starter pack without asking. Fires at most once per cooldown window. |
-| `omakase-repetition.mjs` | `PostToolUse` (Bash + edits; Skill/Read for usage tracking) | Tracks command workflows (single commands **and** multi-step chains via n-gram detection) **and repeated edits to the same file** (`edit:<name>`, counted once per session) in one **cross-session** file with timestamps; when a task recurs 3× within a rolling window, nudges Claude to find a matching skill. Primitive tools (`grep`, `cut`, `find`, …) and VCS/build plumbing (`git status`, `npm run`, `gh pr`, …) are filtered out, so only whole tasks trigger it. Stays silent if no catalog is available. |
-| `omakase-suggest.mjs` | `UserPromptSubmit` | Stays silent unless a prompt clearly asks for something an **established** skill does — human-verified, or widely installed (skills.sh) in a well-starred repo — and you don't have it. One stray matching word never qualifies; a skill shown once isn't shown again for 30 days. |
+| `omakase-session-start.mjs` | `SessionStart` | At the start of a fresh session (`startup`/`clear`, not resume), does at most one thing: if a skill Omakase installed has gone unused for 30+ days, asks Claude to offer clearing it; otherwise, if you have not answered the starter-pack picker yet, tells Claude to run the chef's onboarding routine. Onboarding comes up at most once every 30 days until you answer; the hook as a whole fires at most once per cooldown window (24 hours). |
+| `omakase-repetition.mjs` | `PostToolUse` (Bash + edits; Skill/Read for usage tracking) | Tracks command workflows (single commands **and** multi-step chains via n-gram detection) **and documents**: the same one edited again (`edit:<name>`, counted once per session) or a new numbered or dated one (`quiz1.txt`, `quiz2.txt`, `quiz3.txt`), in one **cross-session** file with timestamps; when a task recurs 3× within a rolling window, nudges Claude to find a matching skill. Primitive tools (`grep`, `cut`, `find`, …) and VCS/build plumbing (`git status`, `npm run`, `gh pr`, …) are filtered out, so only whole tasks trigger it. Code files and similar requests typed in chat are not counted. Stays silent if no catalog is available. |
+| `omakase-suggest.mjs` | `UserPromptSubmit` | Stays silent unless a prompt clearly asks for something an **established** skill does — human-verified, or widely installed (skills.sh) in a well-starred repo — and you don't have it, or the prompt says you keep doing something by hand ("I keep doing…", "매주 …정리해야 해"). One stray matching word never qualifies; a skill shown once isn't shown again for 30 days. |
 
-**Nudge budget, per kind.** Each kind of unprompted nudge gets its own allowance per session, so a weak prompt suggestion can't use up the turn a real repetition hint needed:
+Each kind of nudge appears at most once per session, three in total. To turn them all off, set `OMAKASE_NUDGES_PER_SESSION=0`. [`docs/hooks.md`](docs/hooks.md) lists every limit and the optional local trace.
 
-| Kind | Per session | Env |
-|---|---|---|
-| prompt suggestion (`omakase-suggest`) | 1 | `OMAKASE_SUGGEST_PER_SESSION` |
-| repetition hint (`omakase-repetition`) | 1 | `OMAKASE_REPETITION_PER_SESSION` |
-| session start (onboarding or prune, `omakase-session-start`) | 1, shared by both; does not use up the two above | — (plus its 24 h cooldown) |
-| **all kinds together** | **3** | `OMAKASE_NUDGES_PER_SESSION` |
-
-`OMAKASE_NUDGES_PER_SESSION=0` turns every nudge off (useful for bot or scheduled sessions); `=1` brings back the old single shared budget, where the first nudge of any kind wins. A per-kind value of `0` turns off just that kind. There is no daily cap unless you set one (`OMAKASE_NUDGES_PER_DAY`, a rolling 24 h cap over all kinds). Measure it on your own history with `node scripts/eval-suggest.mjs` (replays `~/.claude/history.jsonl` locally and prints what would have fired; `--table` compares the old shared budget with the per-kind one, with and without onboarding replayed; `--table-day` compares per-session caps 1–3 with and without a 3/day cap).
+<details>
+<summary>Register the hooks by hand (manual install only)</summary>
 
 Register them in your Claude Code `settings.json` (the installer prints this block with your real paths filled in):
 
@@ -386,17 +339,13 @@ Register them in your Claude Code `settings.json` (the installer prints this blo
 }
 ```
 
-Tunable via env vars: `OMAKASE_SUGGEST_PER_SESSION` (default 1), `OMAKASE_REPETITION_PER_SESSION` (default 1), `OMAKASE_NUDGES_PER_SESSION` (default 3 over all kinds; 0 = off) and `OMAKASE_NUDGES_PER_DAY` (default unset = no daily cap; a number turns on a rolling 24 h cap) for the nudge budget; `OMAKASE_SESSION_COOLDOWN_HOURS` (default 24), `OMAKASE_REPETITION_THRESHOLD` (default 3), `OMAKASE_REPETITION_WINDOW_DAYS` (default 14), `OMAKASE_SUGGEST_MIN_INSTALLS` (default 1000), `OMAKASE_SUGGEST_MIN_STARS` (default 200), `OMAKASE_SUGGEST_REPEAT_DAYS` (default 30). All are local-only — no network, no telemetry.
-
-**Measuring it (opt-in local trace).** Set `OMAKASE_TRACE=1` and every hook run, and every `find_skill` / `install_skill` / `offer_skill` / `recommend_skills` call of the MCP server, appends one JSON line to `~/.claude/omakase-state/trace.jsonl` (rotated to `trace.1.jsonl` at `OMAKASE_TRACE_MAX_BYTES`, default 2 MB). Prompts are never written: only their length and a 16-hex SHA-256 prefix; the working directory is stored as a 10-hex hash. `find_skill` queries are stored verbatim: they are search keywords Claude wrote, but Claude may copy words from your request into them. Nothing leaves the machine. Summarize with `node scripts/trace-report.mjs` (calls and latency per hook and registration path, branch counts, double registration, `find_skill` queries, nudge → search → install). To turn it on, add it to the `env` block of the settings file Claude Code actually reads:
-
-```json
-{ "env": { "OMAKASE_TRACE": "1" } }
-```
+</details>
 
 ## Catalog
 
 *Where the ingredients come from.*
+
+**Search that speaks your language.** `find_skill` ranks the catalog with a **character n-gram index** (it matches Korean inflections like `크롤링해서` without a particle table), then returns 15 one-line candidates and lets **Claude rerank them by reading the descriptions** — so a query like `웹사이트 크롤링` or "scrape a site" both land on the right web-scraping skill, even when its description is in the other language. Search only has to surface the answer somewhere in the top few; Claude (already in the loop) picks the best fit — no extra model at serving time.
 
 ```
    Claude Code
@@ -428,7 +377,7 @@ The catalog is federated from multiple sources in CI. Adapters generate entries;
 
 Only real Claude Code skills (entries with a resolvable `SKILL.md`) are kept — `build:catalog --probe` prunes anything that 404s. The build then **collapses duplicates** (the same file found by two sources, and mirror repos re-hosting an identical skill), fills in repo stars, and protects itself: each run is treated as a *sample* of its sources, so entries it didn't return are kept until their URL dies or they go unseen for a year — a source that fails loses nothing — and a result more than 30% smaller than the last catalog is refused.
 
-**Skills install as whole directories.** Most skills point at scripts and reference files beside `SKILL.md`. For community skills, `install_skill` lists the skill's directory on GitHub at install time and mirrors every file (bounded: 80 files / 10 MiB; nothing is executed). Human-verified entries install exactly the audited files and nothing more. After federation, a build-time pass (`enrich:catalog`) asks an LLM for **English + Korean search synonyms** per skill and stores them on the entry, so search works in either language with no model at serving time.
+**Skills install as whole directories.** Most skills point at scripts and reference files beside `SKILL.md`. For community skills, `install_skill` lists the skill's directory on GitHub at install time and mirrors every file (bounded: 1,000 files / 10 MiB; nothing is executed). Human-verified entries install exactly the audited files and nothing more. After federation, a build-time pass (`enrich:catalog`) asks an LLM for **English + Korean search synonyms** per skill and stores them on the entry, so search works in either language with no model at serving time.
 
 Want to add a source? See `src/adapters/README.md` and run:
 
@@ -444,19 +393,15 @@ Everything Omakase writes stays on your machine:
 |---|---|
 | `$CLAUDE_CONFIG_DIR/skills/<id>/` (default `~/.claude/skills/<id>/`) | Installed skill files |
 | `$CLAUDE_CONFIG_DIR/omakase-state/` | Local hook state (budget, repetition, suggestions, usage, pruning) |
-| `$CLAUDE_CONFIG_DIR/omakase-state/queries.jsonl` | Opt-in query log (only with `CLAUDE_OMAKASE_QUERY_LOG=1`, see below) |
+| `$CLAUDE_CONFIG_DIR/omakase-state/queries.jsonl` | Opt-in query log (only with `CLAUDE_OMAKASE_QUERY_LOG=1`, see [`docs/hooks.md`](docs/hooks.md#query-log-opt-in-local-only)) |
 | `~/.config/claude-omakase/profile.json` | Your profile (role, languages, tools) |
 | `~/.local/share/claude-omakase/installed/` | Install receipts |
+| `~/.local/share/claude-omakase/backups/` | Copies of skills you wrote or edited, saved before Omakase replaces or removes them. Never deleted automatically |
 | `~/.local/share/claude-omakase/declined.json` | Permanently declined ("never recommend") skill ids |
+| `~/.local/share/claude-omakase/onboarding.json`, `snoozed.json` | Whether you answered the starter pack; skills you said "not now" to this week |
 | `~/.cache/claude-omakase/catalog.json` | Cached copy of the published catalog |
 
-### Query log (opt-in, local only)
-
-To see what Claude actually types into `find_skill` and replay it in the evals, set `CLAUDE_OMAKASE_QUERY_LOG=1` in the MCP server's environment (e.g. `"env": { "CLAUDE_OMAKASE_QUERY_LOG": "1" }` in its `mcpServers` entry). It is off by default. Each `find_skill` and `recommend_skills` call (when it searches) adds one line to `$CLAUDE_CONFIG_DIR/omakase-state/queries.jsonl` with the time, an id of the server process (one per session), the query, and the returned ids with rank and score. Each `install_skill` (and an install made from `offer_skill` or the starter-pack picker) adds a line with the id and whether it succeeded. The file is created readable by you only, moves to `queries.jsonl.1` past 2 MB (one old copy kept), and is never sent anywhere. **The query is written by Claude from your conversation, so it can contain parts of what you typed.** Delete the files to clear it.
-
-`node scripts/query-log.mjs` summarizes the log (sentence vs keyword queries, Korean/English/mixed, zero-result rate, search → install). `--export cases.json` writes the distinct queries in a label-ready form for the false-positive contrast set, and `node --import tsx scripts/query-log.mjs --eval cases.json` replays the ones you labeled (`evals/judges/DESIGN.md` §12).
-
-No telemetry. No accounts. Outbound calls happen only for: (1) the catalog refresh (a plain GET of the public `catalog.json` on GitHub, at most every 6 hours; `CLAUDE_OMAKASE_CATALOG_URL=off` disables it), (2) when you approve an install, the skill's directory listing (`api.github.com`) and file downloads, and (3) when drafting a new skill via `propose_new_skill`, existence checks against `registry.npmjs.org` / `pypi.org` for any install command referenced in the draft.
+**Omakase itself never sends your files, messages or profile anywhere.** No telemetry. No accounts. Outbound calls happen only for: (1) the catalog refresh (a plain GET of the public `catalog.json` on GitHub, at most every 6 hours; `CLAUDE_OMAKASE_CATALOG_URL=off` disables it), (2) when you approve an install, the skill's directory listing (`api.github.com`) and file downloads, and (3) when drafting a new skill via `propose_new_skill`, existence checks against `registry.npmjs.org` / `pypi.org` for any install command referenced in the draft. What you share with Claude is still handled by Claude, and a skill made by someone else can go online when you use it.
 
 ## Trust & safety
 
@@ -485,7 +430,7 @@ npm test                   # run all tests
 Register your local build with Claude Code:
 
 ```bash
-claude mcp add omakase -- node /path/to/claude-omakase/dist/server.js
+claude mcp add --scope user omakase -- node /path/to/claude-omakase/dist/server.js
 ```
 
 ## Contributing

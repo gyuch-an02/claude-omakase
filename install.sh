@@ -5,7 +5,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/gyuch-an02/claude-omakase/main/install.sh | bash
 #
 # What it does:
-#   1. Verifies node >= 20 is on PATH.
+#   1. Verifies node >= 20.12 is on PATH.
 #   2. Drops the bundled omakase-chef SKILL.md into ~/.claude/skills/omakase-chef/.
 #   3. Copies the proactive hooks into ~/.claude/hooks/omakase/ (a stable path),
 #      but does NOT register them — it prints an opt-in snippet you paste yourself.
@@ -19,14 +19,17 @@
 #   - Install global npm packages. We use `npx -y claude-omakase` so the user
 #     can always pin / uninstall by editing config.
 #   - Send any data anywhere. The script reads the network only to fetch this
-#     file and the bundled SKILL.md.
+#     script, the skill, the hooks and the skill catalog.
 
 set -euo pipefail
 
-cyan()  { printf '\033[0;36m%s\033[0m\n' "$*"; }
-green() { printf '\033[0;32m%s\033[0m\n' "$*"; }
-red()   { printf '\033[0;31m%s\033[0m\n' "$*" >&2; }
-ylw()   { printf '\033[0;33m%s\033[0m\n' "$*"; }
+color() {
+  if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then printf '\033[0;%sm%s\033[0m\n' "$1" "$2"; else printf '%s\n' "$2"; fi
+}
+cyan()  { color 36 "$*"; }
+green() { color 32 "$*"; }
+red()   { color 31 "$*" >&2; }
+ylw()   { color 33 "$*"; }
 
 require_node() {
   if ! command -v node >/dev/null 2>&1; then
@@ -98,17 +101,24 @@ seed_catalog_cache() {
   local cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/claude-omakase"
   mkdir -p "$cache_dir"
   local url="https://raw.githubusercontent.com/gyuch-an02/claude-omakase/catalog/catalog.json"
-  if curl -fsSL "$url" -o "$cache_dir/catalog.json"; then
+  local tmp
+  tmp="$(mktemp "$cache_dir/.catalog.XXXXXX")"
+  if curl -fsSL "$url" -o "$tmp"; then
+    mv -f "$tmp" "$cache_dir/catalog.json"
     green "Seeded catalog cache at $cache_dir/catalog.json"
   else
+    rm -f "$tmp"
     ylw "could not seed catalog cache from $url — hooks stay quiet until the MCP server caches a catalog."
   fi
 }
 
 print_registration_snippet() {
   cat <<'SNIPPET'
-Add the following to your MCP host config (for example, your Claude Code
-project-level config) and restart the host so it picks up the new server:
+Connect it to Claude Code (for all your projects):
+
+  claude mcp add --scope user omakase -- npx -y claude-omakase@latest
+
+Using Claude Desktop or another app? Add this to its MCP config file, then restart it:
 
   {
     "mcpServers": {
@@ -124,10 +134,9 @@ SNIPPET
 print_hooks_snippet() {
   local hooks_dir="$CLAUDE_DIR/hooks/omakase"
   cat <<SNIPPET
-Optional — make the chef proactive. Add this "hooks" block to your Claude Code
-settings.json (SessionStart greets new users with the starter pack; the other
-two nudge on repetition and matching prompts). Omakase never edits this file
-for you:
+Let the chef speak up when a skill would help. Add this "hooks" block to
+$CLAUDE_DIR/settings.json
+Skip it if you installed the omakase plugin, which already includes the hooks.
 
   "hooks": {
     "SessionStart": [
@@ -144,6 +153,13 @@ SNIPPET
 }
 
 main() {
+  if [ "$#" -gt 0 ]; then
+    echo "Usage: bash install.sh"
+    echo "Copies the omakase-chef skill and its hooks into $CLAUDE_DIR and prints how to"
+    echo "connect them. It takes no options. Nothing was installed."
+    case "$1" in -h|--help) exit 0 ;; *) exit 1 ;; esac
+  fi
+
   cyan "Claude Omakase installer"
   echo
 
@@ -162,8 +178,9 @@ main() {
   print_hooks_snippet
   echo
   cyan "Uninstall:"
-  echo "  rm -rf \"\$HOME/.claude/skills/omakase-chef\" \"\$HOME/.claude/hooks/omakase\""
-  echo "  remove the \"omakase\" entry (and any omakase hooks) from your config."
+  echo "  rm -rf \"$CLAUDE_DIR/skills/omakase-chef\" \"$CLAUDE_DIR/hooks/omakase\""
+  echo "  claude mcp remove --scope user omakase"
+  echo "  Remove the omakase hooks from settings.json if you added them."
 }
 
 main "$@"

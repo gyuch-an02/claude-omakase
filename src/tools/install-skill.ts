@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
@@ -8,6 +9,10 @@ import { installedRecordsDir } from "../paths.js";
 import type { InstalledRecord, UserParam } from "../types.js";
 import { checkRequirements, extractRequirements } from "../prerequisites.js";
 import { logQueryEvent, type InstallVia } from "../query-log.js";
+import { parseFrontmatter, readFrontmatterScalar } from "../adapters/github-skills.js";
+
+/** `file_hashes` (sha256 per installed file) is missing in receipts from 0.10 and older. */
+export type Receipt = InstalledRecord & { file_hashes?: Record<string, string> };
 
 export const installSkillInput = z.object({
   id: z.string().min(1).describe("Catalog entry id to install (from find_skill results)."),
@@ -17,6 +22,10 @@ export const installSkillInput = z.object({
     .describe(
       "Replace an existing ~/.claude/skills/<id>/ directory. Only set this after explicit user approval."
     ),
+  partial: z
+    .boolean()
+    .optional()
+    .describe("Install only SKILL.md when the skill's other files can't be downloaded. Only after a failed install said so and the user agreed."),
   inputs: z
     .record(z.string())
     .default({})
@@ -33,8 +42,9 @@ When to call:
   - If a previous install already exists, ask before retrying with \`force: true\`.
 
 Behavior:
-  - claude_code_skill / claude_skill → drops files into ~/.claude/skills/<id>/, effective next Claude session.
-  - Community skills are mirrored as a whole directory (SKILL.md plus the scripts/references it points to). Nothing is executed. If the directory could not be listed, the result carries a \`warning\` — relay it.
+  - claude_code_skill / claude_skill → drops files into ~/.claude/skills/<id>/, usable in the current session (if it does not appear: /reload-skills, or restart Claude).
+  - With force, a folder the user edited or wrote is copied aside first; the copy's path comes back as backup_dir: tell the user.
+  - Community skills are mirrored as a whole directory (SKILL.md plus the scripts/references it points to). Nothing is executed. If they can't all be had, nothing is installed and the error says when to try again; relay any \`warning\`.
   - Writes an install receipt under ~/.local/share/claude-omakase/installed/<id>.json.
 
 Returns a human-readable summary plus the receipt path.`;
@@ -60,12 +70,14 @@ async function install(args: z.infer<typeof installSkillInput>) {
   const catalog = await load();
   const entry = catalog.entries.find((e) => e.id === args.id);
   if (!entry) {
-    throw new Error(`unknown catalog entry: ${args.id}`);
+    throw new Error(`unknown catalog entry: ${args.id}. Search again with find_skill and use an id from the results.`);
   }
 
   validateInputs(entry.install.user_params ?? [], args.inputs);
 
-  const record: InstalledRecord = {
+  assertReceiptsWritable();
+  const previous = readReceipt(entry.id);
+  const record: Receipt = {
     id: entry.id,
     kind: entry.type,
     installed_at: new Date().toISOString(),
@@ -73,8 +85,13 @@ async function install(args: z.infer<typeof installSkillInput>) {
     entry_snapshot: entry,
   };
 
-  const { skillDir, files, warning: installWarning } = await codeSkills.install(entry, { force: args.force });
+  const { skillDir, files, hashes, backupDir, warning: installWarning } = await codeSkills.install(entry, {
+    force: args.force,
+    ...(args.partial ? { partial: true } : {}),
+    ...(previous?.file_hashes ? { knownHashes: previous.file_hashes } : {}),
+  });
   record.skill_dir = skillDir;
+  record.file_hashes = hashes;
 
   let skillMdContent = "";
   const skillMdPath = join(skillDir, "SKILL.md");
@@ -91,6 +108,9 @@ async function install(args: z.infer<typeof installSkillInput>) {
 
   const warnings = [
     installWarning,
+    skillMdContent && !readFrontmatterScalar(parseFrontmatter(skillMdContent), "description")
+      ? "This skill has no description, so Claude will not start it on its own. Its author may have moved it: read SKILL.md"
+      : undefined,
     !reqStatus.satisfied ? `Missing prerequisites: ${reqStatus.missing.join("; ")}` : undefined,
   ].filter(Boolean);
   const combinedWarning = warnings.length > 0 ? warnings.join(" | ") : undefined;
@@ -100,7 +120,8 @@ async function install(args: z.infer<typeof installSkillInput>) {
       : "";
 
   const summary =
-    `Installed skill "${entry.name}" at ${skillDir} (${files} file${files === 1 ? "" : "s"}). Claude will pick it up next session.` +
+    `Installed skill "${entry.name}" at ${skillDir} (${files} file${files === 1 ? "" : "s"}). It is ready to use now; if it does not appear, run /reload-skills or restart Claude.` +
+    (backupDir ? ` The folder it replaced was saved at ${backupDir}.` : "") +
     (combinedWarning ? ` WARNING: ${combinedWarning}` : "");
 
   await writeReceipt(record);
@@ -111,6 +132,7 @@ async function install(args: z.infer<typeof installSkillInput>) {
     id: entry.id,
     skill_dir: record.skill_dir ?? null,
     files,
+    ...(backupDir ? { backup_dir: backupDir } : {}),
     requirements: reqs,
     missing_requirements: reqStatus.missing,
     ...(reqStatus.setupHints.length > 0 ? { setup_hints: reqStatus.setupHints } : {}),
@@ -121,7 +143,7 @@ async function install(args: z.infer<typeof installSkillInput>) {
       `Onboard the user now, in this order: ` +
       `(1) tell them the exact files landed at ${skillDir}; ` +
       `(2) give them the ONE trigger phrase to activate "${entry.name}" — read it from the skill's frontmatter if present; ` +
-      `(3) say it becomes auto-active next session, but you can use it THIS session immediately by reading ${skillDir}/SKILL.md and following it. ` +
+      `(3) say it works in this session already; if it is not listed yet, /reload-skills or a restart brings it up, and you can also read ${skillDir}/SKILL.md and follow it. ` +
       `Then stop — do not propose another skill this turn.`,
   };
 }
@@ -134,13 +156,35 @@ function validateInputs(params: UserParam[], inputs: Record<string, string>): vo
   }
 }
 
+/** The install receipt, or null when there is none or it can't be read. */
+export function readReceipt(id: string): Partial<Receipt> | null {
+  try {
+    const data = JSON.parse(readFileSync(join(installedRecordsDir(), `${id}.json`), "utf8")) as unknown;
+    return typeof data === "object" && data !== null && !Array.isArray(data) ? (data as Partial<Receipt>) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Checked before the download: a skill on disk without a receipt can later be
+// neither updated nor removed without force.
+export function assertReceiptsWritable(): void {
+  const dir = installedRecordsDir();
+  try {
+    mkdirSync(dir, { recursive: true });
+    accessSync(dir, constants.W_OK);
+  } catch (e) {
+    throw new Error(`Can't write to ${dir}, where Omakase notes what it installed. Check that your account owns that folder, then try again. Nothing was changed.`, { cause: e });
+  }
+}
+
 // Atomic temp+rename, matching blocklist/profile writes: a crash mid-write must
 // not leave a truncated receipt that doctor/update later fail to parse.
-export async function writeReceipt(record: InstalledRecord): Promise<void> {
+export async function writeReceipt(record: Receipt): Promise<void> {
   const dir = installedRecordsDir();
   mkdirSync(dir, { recursive: true });
   const path = join(dir, `${record.id}.json`);
-  const tmp = join(dir, `.${record.id.replace(/\//g, "-")}.${process.pid}.${Date.now()}.tmp`);
+  const tmp = join(dir, `.${record.id.replace(/\//g, "-")}.${randomUUID()}.tmp`);
   try {
     await writeFile(tmp, JSON.stringify(record, null, 2) + "\n", "utf8");
     renameSync(tmp, path);

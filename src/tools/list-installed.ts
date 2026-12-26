@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { z } from "zod";
 import { claudeCodeSkillsDir, installedRecordsDir } from "../paths.js";
 import { isInternalSkillId } from "../internal-skills.js";
+import * as onboarding from "../onboarding.js";
+import * as profileLib from "../profile.js";
 import type { InstalledRecord } from "../types.js";
 
 export const listInstalledInput = z.object({}).strict();
@@ -19,6 +21,7 @@ Reads two sources:
   - ~/.claude/skills/ directory listing (may include skills installed by other tools)`;
 
 export async function handle() {
+  const profile = await profileLib.load();
   const receipts = readReceipts();
   const skills = readSkillsDir();
 
@@ -29,14 +32,27 @@ export async function handle() {
   const userSkillIds = skills.filter((id) => !isInternalSkillId(id));
   const installedCount = new Set([...userReceiptIds, ...userSkillIds]).size;
 
+  // Skills that came with a plugin don't make the user "onboarded": what counts is
+  // whether we know their work and whether they answered the picker.
+  const askRole =
+    profile.role || profile.occupation || profile.role_group?.length
+      ? ""
+      : "If they have mentioned what they do, save it with set_profile (role and role_group); otherwise ask once what they mostly do. Then ";
+
   return {
-    receipts: receipts.filter((r) => !isInternalSkillId(r.id)),
-    raw_skills_dir: userSkillIds,
+    next_step: profile.quiet
+      ? "The user turned skill suggestions off. Say nothing about skills unless they ask."
+      : onboarding.isAnswered()
+      ? `The user has ${installedCount} skill(s) and has already answered the starter pack. Say nothing about skills until a workflow trigger fires or they ask.`
+      : installedCount === 0
+        ? `No skills installed. This is a first session — if the user asked for a specific task, call recommend_skills with that as context; otherwise: ${askRole}call recommend_skills with NO context to present the starter pack.`
+        : `The user already has ${installedCount} skill(s). ${askRole}call recommend_skills with NO context once; if mode is "starter-pack-gap", offer the missing ones. Otherwise stay quiet until a workflow trigger fires.`,
     installed_count: installedCount,
-    next_step:
-      installedCount === 0
-        ? `No skills installed. This is a first session — if the user asked for a specific task, call recommend_skills with that as context; otherwise call recommend_skills with NO context to present the starter pack.`
-        : `The user already has ${installedCount} skill(s). Call recommend_skills with NO context to check for a starter-pack gap; if mode is "starter-pack-gap", offer the missing staples. Otherwise stay quiet until a workflow trigger fires.`,
+    raw_skills_dir: userSkillIds,
+    // Claude reads this whole reply: leave out the file hashes and catalog copies (70 KB for 12 skills).
+    receipts: receipts
+      .filter((r) => !isInternalSkillId(r.id))
+      .map(({ id, kind, installed_at, source_version, skill_dir }) => ({ id, kind, installed_at, source_version, skill_dir })),
   };
 }
 
@@ -51,7 +67,8 @@ function readReceipts(): InstalledRecord[] {
     if (!file.endsWith(".json")) continue;
     try {
       const raw = readFileSync(join(dir, file), "utf8");
-      out.push(JSON.parse(raw) as InstalledRecord);
+      const record = JSON.parse(raw) as InstalledRecord | null;
+      if (typeof record?.id === "string") out.push(record);
     } catch {
       // skip corrupt receipts
     }

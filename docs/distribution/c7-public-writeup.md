@@ -1,3 +1,5 @@
+> Historical draft from the May 2026 hackathon. Its commands, numbers and workflow are out of date; see the [README](../../README.md).
+
 # Claude Omakase: Testing the 30-Minute Adapter Promise
 
 Claude Omakase is a small MCP server plus bundled Claude skill for proactive skill discovery. The premise is simple: when Claude notices that a user keeps doing the same manual task, it can search a federated catalog of Claude skills, explain the match, and install the selected skill only after explicit approval.

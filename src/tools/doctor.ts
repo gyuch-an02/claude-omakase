@@ -8,11 +8,12 @@ import type { Entry, InstalledRecord, SkillFile } from "../types.js";
 import { checkRequirements, extractRequirements } from "../prerequisites.js";
 import { parseFrontmatter, readFrontmatterScalar } from "../adapters/github-skills.js";
 import type { SafetyFinding } from "../safety.js";
-import { scanSkillDir, type SkillScan } from "../scan.js";
+import { missingReferences, scanSkillDir, type SkillScan } from "../scan.js";
 
 // unmanaged: a skill Omakase did not install (hand-written, copied, another
 // installer). Not an issue, and uninstall_skill refuses it without `force`.
-export type SkillHealthStatus = "healthy" | "needs_setup" | "broken" | "unmanaged";
+// incomplete: SKILL.md points to files that are not in the folder.
+export type SkillHealthStatus = "healthy" | "needs_setup" | "incomplete" | "broken" | "unmanaged";
 
 export interface SkillHealth {
   id: string;
@@ -32,6 +33,8 @@ export interface SkillHealth {
   requirements?: string[];
   missing_requirements?: string[];
   setup_hints?: string[];
+  /** Files SKILL.md points to that are not in the folder. */
+  missing_files?: string[];
   warnings?: string[];
   /** Characters this skill adds to the listing Claude reads (0 when Claude can't invoke it itself). */
   listing_chars: number;
@@ -43,6 +46,7 @@ export interface DoctorResult {
   total: number;
   healthy: number;
   needs_setup: number;
+  incomplete: number;
   broken: number;
   unmanaged: number;
   issues: number;
@@ -53,7 +57,7 @@ export interface DoctorResult {
 
 export const doctorInput = z.object({}).strict();
 
-export const doctorDescription = `Check installed Claude skills for missing or empty SKILL.md files, missing prerequisites, and Omakase installs whose files are gone. Skills missing a YAML frontmatter description receive a warning, and skills Omakase did not install are reported as "unmanaged", not as issues.
+export const doctorDescription = `Check installed Claude skills for missing or empty SKILL.md files, files SKILL.md points to that are absent (\`missing_files\`), missing prerequisites, and Omakase installs whose files are gone. Skills missing a YAML frontmatter description receive a warning, and skills Omakase did not install are reported as "unmanaged", not as issues.
 
 Also scans the files of every installed skill, including ones Omakase did not install, for risky commands (\`scan.findings\`: credential exfiltration, reverse shells, rm -rf ~, remote code piped to a shell). Matches are patterns: point the user to the file and line, and never call a skill safe because nothing matched.
 
@@ -67,8 +71,8 @@ Reads:
   - ~/.local/share/claude-omakase/installed/<id>.json
   - The current catalog, to report catalog presence and \`update_available\` (the catalog's source for the skill has moved since install, e.g. a new pinned commit; update_skill re-downloads it, with the user's OK).`;
 
-export async function handle(): Promise<DoctorResult> {
-  const catalog = await load();
+export async function handle(opts: { save?: boolean } = {}): Promise<DoctorResult> {
+  const catalog = await load(opts);
   const skillsRoot = claudeCodeSkillsDir();
   const receiptsRoot = installedRecordsDir();
   const skillIds = readSkillIds(skillsRoot);
@@ -107,17 +111,24 @@ export async function handle(): Promise<DoctorResult> {
       Boolean(readFrontmatterScalar(parseFrontmatter(skillMdContent), "description"));
     const receiptExists = existsSync(join(receiptsRoot, `${id}.json`));
     const isBroken = !skillMdExists || skillMdEmpty;
-    const warnings =
-      skillMdExists && !skillMdEmpty && !skillMdHasDescription
+    const missingFiles = missingReferences(skillMdContent, (p) => existsSync(join(skillDir, p)));
+    const warnings = [
+      ...(skillMdExists && !skillMdEmpty && !skillMdHasDescription
         ? ["SKILL.md is missing a YAML frontmatter description; Claude may not know when to trigger this skill."]
-        : [];
+        : []),
+      ...(missingFiles.length > 0
+        ? [`SKILL.md points to ${missingFiles.length} files that are not in the skill's folder, so parts of it may not work.`]
+        : []),
+    ];
     const status: SkillHealthStatus = isBroken
       ? "broken"
       : !receiptExists
         ? "unmanaged"
         : !reqStatus.satisfied
           ? "needs_setup"
-          : "healthy";
+          : missingFiles.length > 0
+            ? "incomplete"
+            : "healthy";
 
     return {
       id,
@@ -134,6 +145,7 @@ export async function handle(): Promise<DoctorResult> {
       ...(reqs.length > 0 ? { requirements: reqs } : {}),
       ...(!reqStatus.satisfied ? { missing_requirements: reqStatus.missing } : {}),
       ...(reqStatus.setupHints.length > 0 ? { setup_hints: reqStatus.setupHints } : {}),
+      ...(missingFiles.length > 0 ? { missing_files: missingFiles } : {}),
       ...(warnings.length > 0 ? { warnings } : {}),
       listing_chars: listingChars(id, skillMdContent),
       scan: scan(skillDir),
@@ -143,7 +155,8 @@ export async function handle(): Promise<DoctorResult> {
   const needsSetup = skills.filter((skill) => skill.status === "needs_setup").length;
   const broken = skills.filter((skill) => skill.status === "broken").length;
   const unmanaged = skills.filter((skill) => skill.status === "unmanaged").length;
-  const issues = broken + needsSetup;
+  const incomplete = skills.filter((skill) => skill.status === "incomplete").length;
+  const issues = broken + needsSetup + incomplete;
   const updates = skills.filter((skill) => skill.update_available).length;
   const hasMissingEnv = skills.some((skill) =>
     (skill.missing_requirements ?? []).some((m) => m.startsWith("Environment variable"))
@@ -153,11 +166,12 @@ export async function handle(): Promise<DoctorResult> {
     total: skills.length,
     healthy,
     needs_setup: needsSetup,
+    incomplete,
     broken,
     unmanaged,
     issues,
     skills,
-    summary: `${skills.length} skills checked. ${healthy} healthy. ${needsSetup} needs setup. ${broken} broken. ${unmanaged} not installed by Omakase.${updates > 0 ? ` ${updates} with a newer source in the catalog.` : ""}`,
+    summary: `${skills.length} skill${skills.length === 1 ? "" : "s"} checked. ${healthy} healthy. ${needsSetup} need setup. ${incomplete} with missing files. ${broken} broken. ${unmanaged} your own or from elsewhere.${updates > 0 ? ` ${updates} with a newer source in the catalog.` : ""}`,
     ...(hasMissingEnv
       ? {
           note: "Environment variables are checked against the MCP server process; values defined only in a project .env or interactive shell may not be visible here.",
@@ -175,8 +189,8 @@ function hasNewerSource(receipt: InstalledRecord | null | undefined, entry: Entr
   if (!receipt || !entry) return false;
   if (entry.version && receipt.source_version && entry.version !== receipt.source_version) return true;
   const installed = receipt.entry_snapshot?.install?.skill_files;
-  if (!installed) return false;
-  const key = (files: SkillFile[] = []) => JSON.stringify(files.map((f) => [f.source, f.target]));
+  if (!Array.isArray(installed)) return false;
+  const key = (files: SkillFile[] = []) => JSON.stringify(files.map((f) => [f?.source, f?.target]));
   return key(installed) !== key(entry.install.skill_files);
 }
 

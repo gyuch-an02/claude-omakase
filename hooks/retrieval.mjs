@@ -286,7 +286,8 @@ const PROACTIVE_IGNORE = new Set(
     "same such only very too still again now new one two first last next out up down off over under " +
     "after before between both about using used user users add added create make made write better " +
     "improve good best let lets its has had were been being does did done got going go see look " +
-    "think know say said way thing things something anything everything text name names keep weekly"
+    "think know say said way thing things something anything everything text name names keep weekly " +
+    "every always never check correct wait"
   ).split(" ")
 );
 
@@ -330,6 +331,13 @@ export function isProactiveQuality(entry, opts = PROACTIVE_DEFAULTS, { relaxed =
   const minInst = Math.max(floorInst, Math.min(minInstStd, Math.round(baseRelaxedInst * scaleInst)));
   const minSt = Math.max(floorSt, Math.min(minStStd, Math.round(baseRelaxedSt * scaleSt)));
   return installs >= minInst && stars >= minSt;
+}
+
+/** Mostly Han characters. Korean or English text that quotes a few is not. */
+function isChinese(s) {
+  const text = String(s ?? "");
+  const count = (re) => (text.match(re) ?? []).length;
+  return count(/\p{Script=Han}/gu) > count(/\p{L}/gu) / 2;
 }
 
 function findQualifiedInPool(pool, { text, tokens, rawPrompt, flat, rarePool, phrasePool, allowNamed }) {
@@ -395,10 +403,16 @@ function findQualifiedInPool(pool, { text, tokens, rawPrompt, flat, rarePool, ph
     const phrase = (r.entry.search_terms ?? []).some((term) => {
       const words = normalizeWords(term);
       const key = words.join(" ");
-      return words.length >= 2 && flat.includes(` ${key}`) && isDistinctivePhrase(key);
+      // Two English words can mean another trade's thing ("sample size" in a clinical
+      // trial is not A/B testing), so a third matched word must back them up. Korean
+      // prompts rarely share more with an English entry; there the phrase stands alone.
+      const backed =
+        words.length > 2 || /[가-힣]/.test(key) || reasons.some((t) => !words.includes(t));
+      return words.length >= 2 && backed && flat.includes(` ${key}`) && isDistinctivePhrase(key);
     });
 
-    if (named || phrase) qualified.push({ entry: r.entry, reasons });
+    // A skill written in Chinese serves Chinese products (Lark): only when asked for by name.
+    if (named || (phrase && (!isChinese(r.entry.description) || isChinese(text)))) qualified.push({ entry: r.entry, reasons });
   }
   qualified.sort(
     (a, b) =>

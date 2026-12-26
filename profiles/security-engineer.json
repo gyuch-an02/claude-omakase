@@ -1,33 +1,56 @@
 {
   "role": "security-engineer",
+  "label": "Security · 보안",
   "match": [
-    "security",
     "appsec",
     "pentest",
     "vulnerability",
     "threat model",
     "devsecops",
     "infosec",
-    "security engineer"
+    "security engineer",
+    "security",
+    "cybersecurity",
+    "penetration tester",
+    "정보보안",
+    "보안 엔지니어",
+    "보안 전문가",
+    "보안 담당",
+    "모의해킹",
+    "취약점"
   ],
   "recommend": [
     "addyosmani-agent-skills-security-and-hardening",
-    "adolfousier-opencrabs-src-docs-reference-templates-skills-security-audit-skill-md",
-    "affaan-m-ecc-django-security"
+    "openai-skills-security-best-practices"
   ],
+  "titles": {
+    "addyosmani-agent-skills-security-and-hardening": "Harden code · 코드 보안 강화",
+    "openai-skills-security-best-practices": "Security review by language · 언어별 보안 점검"
+  },
   "evidence": [
     {
-      "match": ["security", "appsec", "security engineer", "devsecops"],
+      "match": [
+        "security",
+        "appsec",
+        "security engineer",
+        "devsecops"
+      ],
       "source": "https://owasp.org/www-project-top-ten/",
       "note": "OWASP Top 10 defines the core application security and secure-coding practices targeted by security and AppSec engineers."
     },
     {
-      "match": ["pentest", "vulnerability", "infosec"],
+      "match": [
+        "pentest",
+        "vulnerability",
+        "infosec"
+      ],
       "source": "https://owasp.org/www-project-web-security-testing-guide/",
       "note": "OWASP Web Security Testing Guide documents penetration testing and vulnerability assessment workflows."
     },
     {
-      "match": ["threat model"],
+      "match": [
+        "threat model"
+      ],
       "source": "https://owasp.org/www-community/Threat_Modeling",
       "note": "OWASP Threat Modeling describes structured threat identification and mitigation during design and security review."
     }

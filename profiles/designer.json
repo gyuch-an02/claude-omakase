@@ -1,0 +1,53 @@
+{
+  "role": "designer",
+  "label": "Design · 디자인",
+  "match": [
+    "designer",
+    "ux",
+    "ui/ux",
+    "ux designer",
+    "ui designer",
+    "product designer",
+    "graphic designer",
+    "web designer",
+    "ux researcher",
+    "illustrator",
+    "art director",
+    "figma",
+    "디자이너",
+    "디자인",
+    "일러스트레이터",
+    "피그마"
+  ],
+  "recommend": [
+    "anthropics-skills-frontend-design",
+    "vercel-labs-agent-skills-web-design-guidelines",
+    "anthropics-skills-theme-factory"
+  ],
+  "skip": [
+    "quick-review"
+  ],
+  "titles": {
+    "anthropics-skills-theme-factory": "Colours and fonts for slides and pages · 색과 글꼴 테마"
+  },
+  "evidence": [
+    {
+      "match": [
+        "designer",
+        "graphic designer",
+        "web designer"
+      ],
+      "source": "https://github.com/anthropics/skills",
+      "note": "Anthropic's design skills cover web pages and the colours and fonts of slides and documents."
+    },
+    {
+      "match": [
+        "ux",
+        "ui designer",
+        "ux designer"
+      ],
+      "source": "https://github.com/vercel-labs/web-interface-guidelines",
+      "note": "Vercel's interface guidelines cover accessibility, layout and interaction checks."
+    }
+  ]
+}

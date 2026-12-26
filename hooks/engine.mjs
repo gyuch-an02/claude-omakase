@@ -10,11 +10,16 @@ import { join } from "node:path";
 import {
   stateDir,
   loadJson,
+  loadMap,
   writeStateAtomic,
   loadCatalogEntries,
   loadHookCatalogIndex,
   cleanText,
   declinedIds,
+  isDeclined,
+  isSnoozed,
+  onboardingAnswered,
+  loadProfile,
   installedSkillNames,
   isInstalled,
   findPrunableSkills,
@@ -30,6 +35,23 @@ const FRESH_SOURCES = new Set(["startup", "clear"]);
 const MIN_PROMPT_CHARS = 12;
 const MAX_SEEN = 500;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const ONBOARDING_REPEAT_MS = 30 * DAY_MS;
+// The user says a chore recurs. Narrow on purpose: it must sound like handwork
+// ("I keep doing", "매주 ... 정리해야"), so "every day" alone never matches.
+const RECURRING_RE = new RegExp(
+  [
+    "\\bI (always|constantly) have to (check|write|make|copy|fill|send|update|convert|format|prepare|create|enter|clean|sort|rename|move|type|review|go through)\\b",
+    "\\bI (keep|am always|'m always) (doing|having to do|copying|writing|filling|converting|formatting|updating|renaming|typing)\\b",
+    "\\b(every|each) (single )?(day|week|month|morning|(mon|tues|wednes|thurs|fri)day)\\b.*\\b(by hand|manually)\\b",
+    "\\b(by hand|manually)\\b.*\\b(every|each) (time|single|day|week|month|morning)\\b",
+    "(매일|매주|매달|매월|매번|(날|주|달)마다).*(손으로|수작업|일일이|(만들|작성|정리|입력|확인|복사|취합|보내)[^ ]*야)",
+  ].join("|"),
+  "i"
+);
+// Descriptions run to 2,400 characters and go into the user's context.
+const MAX_DESCRIPTION = 300;
+// The nudge could not be recorded (read-only state dir): silence beats repeating it on every prompt.
+const UNSAVED = { shouldNudge: false, reason: "state-unwritable" };
 
 function envNum(name, fallback) {
   const n = Number(process.env[name]);
@@ -38,7 +60,10 @@ function envNum(name, fallback) {
 
 function loadSessionState(file) {
   const s = loadJson(file, {});
-  return { lastNudgeAt: Number(s.lastNudgeAt) || 0 };
+  return {
+    lastNudgeAt: Number(s.lastNudgeAt) || 0,
+    lastOnboardingAt: Number(s.lastOnboardingAt) || 0,
+  };
 }
 
 /**
@@ -69,13 +94,6 @@ export function evaluateSessionStart(ctx = {}) {
   }
 
   const { starterPack: pack } = loadHookCatalogIndex();
-  const names = installedSkillNames();
-  // A staple the user chose "never recommend" for is done, not missing
-  // (recommend_skills excludes it too) — otherwise onboarding never ends.
-  const declined = declinedIds();
-  const packComplete =
-    pack.length > 0 && pack.every((e) => isInstalled(e, names) || declined.has(String(e.id)));
-
   // Clearing the plates does not wait for a complete starter pack: someone who
   // skipped a staple still accumulates skills they stopped using. A brand-new
   // user has no 30-day-old installs, so onboarding still comes first for them.
@@ -84,7 +102,7 @@ export function evaluateSessionStart(ctx = {}) {
   // apart, and one must never be offered for removal.
   const prunable = pack.length > 0 ? findPrunableSkills(now, 30, { starterPackIds }) : [];
   const pFile = pruneFile();
-  const pruneState = loadJson(pFile, {});
+  const pruneState = loadMap(pFile);
   const candidate = prunable.find((p) => {
     const lastOffered = Number(pruneState[p.id]) || 0;
     return now - lastOffered >= 30 * DAY_MS;
@@ -98,11 +116,11 @@ export function evaluateSessionStart(ctx = {}) {
       `to keep your workspace clean, or keep it?" If they choose to keep it, do nothing. Serve at most one nudge.`;
 
     if (commit) {
+      if (!recordNudge(sessionId, "prune", now)) return UNSAVED;
       pruneState[candidate.id] = now;
       writeStateAtomic(pFile, pruneState);
       sessionState.lastNudgeAt = now;
       writeStateAtomic(sessionFile, sessionState);
-      recordNudge(sessionId, "prune", now);
     }
 
     return {
@@ -114,27 +132,39 @@ export function evaluateSessionStart(ctx = {}) {
     };
   }
 
-  if (packComplete) {
-    return { shouldNudge: false, reason: "pack-complete" };
+  // Not "are the staples installed?": the plugin bundles them, so every plugin
+  // user would look onboarded. Refusing each staple for good is an answer too.
+  const declined = declinedIds();
+  if (onboardingAnswered() || (pack.length > 0 && pack.every((e) => declined.has(String(e.id))))) {
+    return { shouldNudge: false, reason: "onboarding-answered" };
+  }
+  // Never answered: ask again once a month (cooldown 0 still means every start).
+  if (cooldownMs > 0 && now - sessionState.lastOnboardingAt < ONBOARDING_REPEAT_MS) {
+    return { shouldNudge: false, reason: "cooldown" };
   }
   if (!nudgeAllowed(sessionId, "onboarding", now)) {
     return { shouldNudge: false, reason: "budget" };
   }
 
+  const profile = loadProfile();
+  const role =
+    profile.role || profile.occupation || profile.role_group?.length
+      ? ""
+      : "before omakase.recommend_skills, save what the user does with omakase.set_profile (role) if " +
+        "they already said it (e.g. \"I'm a nurse\"); if they have not, ask one short question first. Then ";
   const additionalContext =
-    "[omakase session-start] A new session just started. If the user's first message already " +
-    "asks for a specific skill or describes a recurring manual workflow (e.g., 'every week I...', " +
-    "'I always have to...', 'I keep doing X by hand'), skip starter pack onboarding for now and " +
-    "handle that specific workflow directly (call omakase.find_skill with core keywords in English and the user's language, and " +
-    "serve one matching pick). Otherwise, run the omakase-chef skill's *Session start* routine ONCE: " +
-    "call omakase.list_installed_skills and follow its `next_step` field (for a brand-new user or " +
-    "starter-pack gap, call omakase.recommend_skills with NO context). Serve at most one nudge; " +
-    "never a menu beyond the starter-pack checklist; install nothing without explicit approval.";
+    "[omakase session-start] New session. If the user's first message asks for a specific skill or " +
+    "describes recurring manual work ('every week I...'), skip onboarding: call omakase.find_skill with core " +
+    "keywords in English and the user's language, and serve one matching pick. Otherwise run the omakase-chef " +
+    `skill's *Session start* routine ONCE: ${role}call omakase.list_installed_skills and follow its \`next_step\` ` +
+    "(starter pack: omakase.recommend_skills with NO context). At most one nudge; install nothing without " +
+    "explicit approval.";
 
   if (commit) {
+    if (!recordNudge(sessionId, "onboarding", now)) return UNSAVED;
     sessionState.lastNudgeAt = now;
+    sessionState.lastOnboardingAt = now;
     writeStateAtomic(sessionFile, sessionState);
-    recordNudge(sessionId, "onboarding", now);
   }
 
   return {
@@ -188,26 +218,41 @@ export function evaluatePromptSubmit(ctx = {}) {
   const repeatMs = envNum("OMAKASE_SUGGEST_REPEAT_DAYS", 30) * DAY_MS;
   const file = join(stateDir(), "suggest.json");
   const state = loadJson(file, {});
-  const seen = state.seen && typeof state.seen === "object" ? state.seen : {};
+  const seen =
+    state.seen && typeof state.seen === "object" && !Array.isArray(state.seen) ? state.seen : {};
   const declined = declinedIds();
   const relaxed = ctx.relaxed !== undefined ? Boolean(ctx.relaxed) : hasRecentRepetition(now);
 
-  const gate = { minInstalls, minStars, relaxed };
-  const best = pickSuggestion(catalog, prompt, {
-    ...gate,
-    skip: (e) =>
-      isInstalled(e, installed) || declined.has(e.id) || now - (seen[e.id] ?? 0) < repeatMs,
-  });
+  // Best match first, exclusions second: when the skill that fits is installed, refused
+  // or just shown, the runner-up is a worse fit (ClickHouse for a Postgres user), not a substitute.
+  const top = pickSuggestion(catalog, prompt, { minInstalls, minStars, relaxed });
+  const known =
+    top !== null &&
+    (isInstalled(top.entry, installed) ||
+      isSnoozed(top.entry.id, now) ||
+      now - (seen[top.entry.id] ?? 0) < repeatMs ||
+      // The compact index leaves out little-used skills, whose names the twin rule needs.
+      isDeclined(top.entry, declined, declined.size > 0 ? loadCatalogEntries() : []));
+  const best = known ? null : top;
+  if (!top && RECURRING_RE.test(prompt.slice(0, PROACTIVE_DEFAULTS.maxPromptChars))) {
+    if (commit && !recordNudge(sessionId, "suggest", now)) return UNSAVED;
+    return {
+      shouldNudge: true,
+      reason: "recurring",
+      relaxed,
+      type: "suggest",
+      additionalContext:
+        "[omakase suggest] The user says they do this work again and again. Do the request first. If it is a " +
+        "repeatable computer task, call omakase.find_skill with core keywords in English and the user's language; " +
+        "if one skill clearly fits, offer it in ONE sentence and install only after a yes. If nothing fits, say nothing about it.",
+    };
+  }
   if (!best) {
-    // "below-gate": nothing in the catalog cleared the quality floor + phrase
-    // match. "skipped": something did, but it is installed, declined, or was
-    // shown within the repeat window. Telling them apart costs a second pass,
-    // so only when someone is tracing.
-    const skipped = ctx.explain === true && pickSuggestion(catalog, prompt, gate) !== null;
-    return { shouldNudge: false, reason: skipped ? "skipped" : "below-gate", relaxed };
+    return { shouldNudge: false, reason: known ? "skipped" : "below-gate", relaxed };
   }
 
   if (commit) {
+    if (!recordNudge(sessionId, "suggest", now)) return UNSAVED;
     seen[best.entry.id] = now;
     const ids = Object.keys(seen);
     if (ids.length > MAX_SEEN) {
@@ -217,7 +262,6 @@ export function evaluatePromptSubmit(ctx = {}) {
         .forEach((id) => delete seen[id]);
     }
     writeStateAtomic(file, { seen });
-    recordNudge(sessionId, "suggest", now);
   }
 
   const e = best.entry;
@@ -225,9 +269,11 @@ export function evaluatePromptSubmit(ctx = {}) {
   const proof = e.verified
     ? "human-verified"
     : `${(e.installs ?? 0).toLocaleString("en-US")} installs on skills.sh`;
+  const full = cleanText(e.description);
+  const description = full.length > MAX_DESCRIPTION ? `${full.slice(0, MAX_DESCRIPTION)}…` : full;
   const additionalContext =
     `[omakase suggest] The user's request looks related to: ${why}. ` +
-    `An established skill (${proof}) matches and is NOT installed: "${cleanText(e.name)}" (id: ${e.id}) — ${cleanText(e.description)} ` +
+    `An established skill (${proof}) matches and is NOT installed: "${cleanText(e.name)}" (id: ${cleanText(e.id)}) — ${description} ` +
     `If it genuinely fits what they're doing right now, mention it in ONE sentence with WHY and ask if they ` +
     `want it installed (omakase.install_skill, ask first). If it does not actually fit, say nothing and carry on. ` +
     `Do not show a list; this is a single optional suggestion and the only one this session.`;

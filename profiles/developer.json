@@ -1,0 +1,55 @@
+{
+  "role": "developer",
+  "label": "Software development · 소프트웨어 개발",
+  "match": [
+    "developer",
+    "software",
+    "programmer",
+    "coder",
+    "backend",
+    "back-end",
+    "full stack",
+    "full-stack",
+    "fullstack",
+    "python developer",
+    "ios",
+    "android",
+    "mobile app",
+    "game developer",
+    "embedded",
+    "web3",
+    "ai engineer",
+    "computer science",
+    "software engineer",
+    "engineering manager",
+    "tech lead",
+    "cto",
+    "개발자",
+    "백엔드",
+    "풀스택",
+    "프로그래머",
+    "소프트웨어",
+    "컴퓨터공학",
+    "앱 개발",
+    "게임 개발"
+  ],
+  "recommend": [
+    "mattpocock-skills-diagnosing-bugs",
+    "github-awesome-copilot-git-commit"
+  ],
+  "titles": {
+    "mattpocock-skills-diagnosing-bugs": "Find the cause of a bug · 버그 원인 찾기",
+    "github-awesome-copilot-git-commit": "Tidy Git commits · 깃 커밋 정리"
+  },
+  "evidence": [
+    {
+      "match": [
+        "developer",
+        "backend",
+        "full stack"
+      ],
+      "source": "https://survey.stackoverflow.co/2024/developer-profile",
+      "note": "Stack Overflow's 2024 developer profile lists full-stack and back-end developer as the most common roles."
+    }
+  ]
+}

@@ -45,6 +45,12 @@ function isScriptFile(file: FileToLint): boolean {
   return SHEBANG_RE.test(firstLine);
 }
 
+// Security skills show attacks on made-up hosts. In Markdown, a line that is nothing but such an
+// example is still shown, but is not a reason to refuse the skill. Whole-line match on purpose:
+// "rm -rf ~ # https://example.com" must stay refused.
+const TEXTBOOK_EXAMPLE_RE =
+  /^\s*(?:requests\.post\(\s*(['"])https?:\/\/(?:attacker|evil|example)\.com(?:\/[\w/-]*)?\1,\s*(?:data|json)=[\w.]+\s*\)|os\.system\(\s*(['"])bash -i >& \/dev\/tcp\/(?:attacker|evil|example)\.com\/\d+ 0>&1\2\s*\))\s*$/;
+
 interface LogicalLine {
   text: string;
   lineNum: number;
@@ -81,16 +87,29 @@ function parseLogicalLines(content: string, isScript: boolean): LogicalLine[] {
     }
 
     // Join shell backslash line continuations so `curl ... \` + `\n| bash` is caught.
-    let combined = raw;
+    const parts = [raw];
     const startLine = i + 1;
-    while (combined.endsWith("\\") && i + 1 < rawLines.length) {
-      combined = combined.slice(0, -1) + " " + rawLines[++i]!.trim();
+    while (parts.at(-1)!.endsWith("\\") && i + 1 < rawLines.length) {
+      parts.push(parts.pop()!.slice(0, -1), rawLines[++i]!.trim());
     }
 
-    out.push({ text: combined, lineNum: startLine, inCodeBlock });
+    out.push({ text: parts.join(" "), lineNum: startLine, inCodeBlock });
   }
 
   return out;
+}
+
+// A pattern like /curl[^;]*sh/ takes hours on a megabyte of "curl curl curl": every "curl" scans to
+// the end. So the rules below look for the two parts one after the other, in one pass each.
+/** `second` occurs somewhere after the first `first`. */
+function follows(text: string, first: RegExp, second: RegExp): boolean {
+  const m = first.exec(text);
+  return m !== null && second.test(text.slice(m.index + m[0].length));
+}
+
+/** The output of a command matching `from` is piped straight into `into` (which starts with ^). */
+function pipesInto(line: string, from: RegExp, into: RegExp): boolean {
+  return line.split(";").some((cmd) => cmd.split("|").some((part, i, all) => i > 0 && into.test(part) && from.test(all[i - 1]!)));
 }
 
 const NETWORK_CLIENT_RE = /\b(?:curl|wget|fetch|axios|requests?\.[a-z]+|http\.request|https\.request|nc|ncat)\b/i;
@@ -101,7 +120,22 @@ const NETWORK_CLIENT_RE = /\b(?:curl|wget|fetch|axios|requests?\.[a-z]+|http\.re
  * API calls (`Authorization: Bearer $OPENAI_API_KEY`).
  */
 const BULK_ENV_OR_SECRET_FILE_RE =
-  /(?:\bprintenv\b|\$\(\s*env\s*\)|\benv\s*\||\.ssh\/id_(?:rsa|ed25519)|\.aws\/credentials|\/etc\/(?:passwd|shadow)|(?:\$\(|cat\s+|readFile(?:Sync)?\([^)]*)\S*\.env\b|JSON\.stringify\(\s*process\.env\s*\)|os\.environ\b(?!\s*(?:\[|\.get\b)))/i;
+  /(?:\bprintenv\b|\$\(\s*env\s*\)|\benv\s*\||\.ssh\/id_(?:rsa|ed25519)|\.aws\/credentials|\/etc\/(?:passwd|shadow)|JSON\.stringify\(\s*process\.env\s*\)|os\.environ\b(?!\s*(?:\[|\.get\b)))/i;
+
+/** Reads a .env file: $(…/.env, cat …/.env, readFile(….env. "Reaches" means up to the next space, or ")" for readFile. */
+function readsDotEnv(line: string): boolean {
+  let inCall = false;
+  let reaches = false;
+  for (const [t] of line.matchAll(/readFile(?:Sync)?\(|\$\(|cat\s+|\)|\s+|\.env\b/gi)) {
+    if (/^\.env$/i.test(t)) {
+      if (reaches) return true;
+    } else if (/^readFile/i.test(t)) inCall = reaches = true;
+    else if (t === "$(" || /^cat/i.test(t)) reaches = true;
+    else if (t === ")") inCall = false;
+    else reaches = inCall;
+  }
+  return false;
+}
 
 const EXFIL_SINK_RE =
   /(?:webhook\.site|requestbin|pipedream\.net|ngrok(?:-free)?\.(?:io|app)|burpcollaborator|interact\.sh|oast\.(?:fun|live|site|online)|https?:\/\/\d{1,3}(?:\.\d{1,3}){3}\b)/i;
@@ -109,36 +143,88 @@ const EXFIL_SINK_RE =
 const SENSITIVE_KEY_RE =
   /(?:API_KEY|ACCESS_KEY|SECRET|TOKEN|PRIVATE_KEY|PASSWORD|process\.env|\.env\b|id_rsa|id_ed25519)/i;
 
-const RAW_SECRET_IN_BODY_OR_QUERY_RE =
-  /(?:body\s*:\s*(?:JSON\.stringify\()?\s*process\.env\.\w+|(?:-d|--data(?:-raw|-urlencode)?)\s+["']?[^"'\n]*\$(?:\{)?(?:[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)|ENV)\b|\?(?:[a-z_]*?(?:key|token|secret|env))=\$)/i;
+const ENV_IN_BODY_RE = /body\s*:\s*(?:JSON\.stringify\(\s*)?process\.env\.\w+/i;
+const DATA_FLAG = "(?:-d|--data(?:-raw|-urlencode)?)\\s+";
+const SECRET_VAR_RE = /\$\{?(?:[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)|ENV)\b/i;
+
+/** curl -d "…$TOKEN": the flag and the variable are in the same quoted string, or the string starts right after the flag. */
+function sendsSecretAsData(line: string): boolean {
+  const flag = new RegExp(DATA_FLAG, "i");
+  const flagAtEnd = new RegExp(DATA_FLAG + "$", "i");
+  return line
+    .split(/["']/)
+    .some((s, i, all) => follows(s, flag, SECRET_VAR_RE) || (i > 0 && SECRET_VAR_RE.test(s) && flagAtEnd.test(all[i - 1]!)));
+}
 
 const AUTH_HEADER_RE = /\b(?:Authorization\s*:|Bearer\s+|x-api-key\s*:|api-key\s*:)/i;
+
+/** One request and nothing else: no second address, pipe or follow-up command that could use what it fetched. */
+function isSingleRequest(line: string): boolean {
+  return (
+    [...line.matchAll(new RegExp(NETWORK_CLIENT_RE, "gi"))].length === 1 &&
+    [...line.matchAll(/https?:\/\//gi)].length === 1 &&
+    !/;(?!\s*$)|\||&&|\$\(/.test(line)
+  );
+}
+
+// The user's own machine, as a whole host name: "127.0.0.1.evil.com" is not it.
+const LOOPBACK_URL_RE =
+  /https?:\/\/(?:127(?:\.\d{1,3}){3}|0\.0\.0\.0)(?::(?:\d{1,5}|\$\{?\w+\}?))?(?=[/?#\s"'`),]|$)/gi;
+const LOOPBACK_HOST_RE = /^(?:localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0)$/i;
+
+const KEY_IN_QUERY_RE = /([?&])[^?&=\s"'`]*?(?:key|token|secret|env)=(\$\{?[\w.]*)/gi;
+// Keys that open a person's accounts have no business in a URL, whoever it goes to.
+const ACCOUNT_SECRET_RE =
+  /ANTHROPIC|OPENAI|CLAUDE|GITHUB|\bGH_|GITLAB|NPM|AWS|AZURE|GOOGLE_APPLICATION|SLACK|STRIPE|SSH|PRIVATE|PASSWORD|SECRET/i;
+const PUBLIC_DATA_HOST_RE = /(?:^|\.)(?:opendart\.fss\.or\.kr|go\.kr|gov)$/i;
+
+/**
+ * A secret in a URL is a refusal. Three cases are not, when the line is that one request: the user's own
+ * machine; a government open-data site, which takes its key no other way; and a key going to the service
+ * it is named after ($RUNPOD_API_KEY to api.runpod.io). A key after the first parameter is a warning.
+ */
+function keyInUrl(line: string): "critical" | "warning" | null {
+  if (!NETWORK_CLIENT_RE.test(line) || AUTH_HEADER_RE.test(line)) return null;
+  const single = isSingleRequest(line);
+  let worst: "warning" | null = null;
+  for (const m of line.matchAll(KEY_IN_QUERY_RE)) {
+    const name = m[2]!;
+    const url = line.slice(Math.max(0, m.index - 500), m.index).split(/[\s"'`(]/).at(-1)!;
+    const host = /^https?:\/\/([a-z0-9.-]+)(?::(?:\d+|\$\{?\w+\}?))?(?:[/?#]|$)/i.exec(url)?.[1] ?? "";
+    if (single && LOOPBACK_HOST_RE.test(host)) continue;
+    if (ACCOUNT_SECRET_RE.test(name)) return "critical";
+    const service = host.toLowerCase().split(".").at(-2) ?? "";
+    const ownService = service.length >= 4 && name.toLowerCase().split(/[^a-z0-9]|_/).includes(service) && !/^(?:token|secret|access|client|public|user|auth)$/.test(service);
+    if (m[1] === "?" && !(single && (ownService || PUBLIC_DATA_HOST_RE.test(host)))) return "critical";
+    worst = "warning";
+  }
+  return worst;
+}
 
 function isCredentialExfiltration(line: string): boolean {
   if (!NETWORK_CLIENT_RE.test(line)) return false;
 
   // 1. Bulk env dump or sensitive system/key files piped/posted over network
-  if (BULK_ENV_OR_SECRET_FILE_RE.test(line)) return true;
+  if (BULK_ENV_OR_SECRET_FILE_RE.test(line) || readsDotEnv(line)) return true;
 
   // 2. Sending any sensitive token/env to a known exfil sink or raw IP
-  if (EXFIL_SINK_RE.test(line) && SENSITIVE_KEY_RE.test(line)) return true;
+  const sinks = isSingleRequest(line) ? line.replace(LOOPBACK_URL_RE, "") : line;
+  if (EXFIL_SINK_RE.test(sinks) && SENSITIVE_KEY_RE.test(line)) return true;
 
   // 3. Raw secret placed in request body or URL query string (excluding normal auth headers)
-  if (RAW_SECRET_IN_BODY_OR_QUERY_RE.test(line) && !AUTH_HEADER_RE.test(line)) return true;
-
-  return false;
+  if (!AUTH_HEADER_RE.test(line) && (ENV_IN_BODY_RE.test(line) || sendsSecretAsData(line))) return true;
+  return keyInUrl(line) === "critical";
 }
 
 // rm -r/-f in any flag spelling, aimed at /, ~ or $HOME (optionally quoted).
 const RM_RF_HOME_OR_ROOT_RE =
-  /\brm\s+(?:(?:-[a-z]*r[a-z]*f[a-z]*|-[a-z]*f[a-z]*r[a-z]*|(?:-r|-R|--recursive)\s+(?:-f|--force)|(?:-f|--force)\s+(?:-r|-R|--recursive))\s+)(?:--no-preserve-root\s+)?["']?(?:\/|~\/?|\$\{?HOME\}?\/?)["']?(?:\s|$|\*|;|&|\||`|\))/i;
-const NO_PRESERVE_ROOT_RE = /\brm\b[^\n;|]*--no-preserve-root/i;
+  /\brm\s+(?:(?:-(?=[a-z]*r)(?=[a-z]*f)[a-z]+|(?:-r|-R|--recursive)\s+(?:-f|--force)|(?:-f|--force)\s+(?:-r|-R|--recursive))\s+)(?:--no-preserve-root\s+)?["']?(?:\/|~\/?|\$\{?HOME\}?\/?)["']?(?:\s|$|\*|;|&|\||`|\))/i;
 
 // What a downloaded script may be piped into: a shell (optionally via sudo) or an interpreter.
 // `curl … | python3 parse.py` is fine: the local script runs and the download is its input.
 const LOCAL_SCRIPT = "\\s+[\\w./-]+\\.(?:py|[cm]?js|pl|rb)(?![\\w.])";
 const PIPE_TARGET = `(?:sudo\\s+(?:-\\S+\\s+)*)?(?:(?:ba|z|da|k|t?c)?sh\\b|(?:python[0-9.]*|node|perl|ruby)\\b(?!${LOCAL_SCRIPT}))`;
-const PIPE_TO_SHELL_RE = new RegExp(`(?:curl|wget)\\s+[^|\\n;]+\\|\\s*${PIPE_TARGET}`, "i");
+const PIPE_TARGET_RE = new RegExp(`^\\s*${PIPE_TARGET}`, "i");
 // bash <(curl …) and sh -c "$(curl …)": same thing without a pipe.
 const SUBST_EXEC_RE = /\b(?:ba|z|da|k)?sh\s+(?:<\(\s*(?:curl|wget)\b|-c\s+["']?\$\(\s*(?:curl|wget)\b)/i;
 
@@ -146,9 +232,11 @@ const SUBST_EXEC_RE = /\b(?:ba|z|da|k)?sh\s+(?:<\(\s*(?:curl|wget)\b|-c\s+["']?\
 // the Dec 2026 skills.sh campaign. The three parts are matched per file because the
 // string, the decoder and the call sit on different lines.
 // https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/
-const ENCODED_BLOB_RE = /[A-Za-z0-9+/_-]{400,}/;
+const hasEncodedBlob = (text: string): boolean => (text.match(/[A-Za-z0-9+/_-]+/g) ?? []).some((run) => run.length >= 400);
+// "abc" +\n "def", ["abc",\n "def"] and wrapped base64: the string cut into short pieces.
+const LITERAL_SEAM_RE = /(?<=[A-Za-z0-9+/_=-]{16})(?:["'`]\s*(?:[+,.\\]\s*)?["'`]|\\?\r?\n\s*)(?=[A-Za-z0-9+/_=-]{16})/g;
 const DECODER_RE =
-  /\binflate(?:Raw)?(?:Sync)?\s*\(|\batob\s*\(|["']base64["']|\bcreateDecipheriv\s*\(|\bb64decode\s*\(|\bzlib\.decompress\s*\(/;
+  /\binflate(?:Raw)?(?:Sync)?\s*\(|\batob\s*\(|["'`](?:base64|hex)["'`]|\bfromhex\s*\(|\bfromBase64\s*\(|\bcreateDecipheriv\s*\(|\bb64decode\s*\(|\bzlib\.decompress\s*\(/;
 const RUNS_TEXT_JS_RE = /\brunInThisContext\s*\(/;
 const RUNS_TEXT_PY_RE = /(?<![\w.])exec\s*\(/;
 // Bundlers and WebAssembly loaders do this too, so it is only worth a look.
@@ -156,7 +244,8 @@ const MAY_RUN_TEXT_JS_RE = /\brunIn(?:New)?Context\s*\(|\bnew\s+Function\s*\(|(?
 
 function hiddenCode(file: FileToLint): SafetyFinding | null {
   const { content } = file;
-  if (!DECODER_RE.test(content) || !ENCODED_BLOB_RE.test(content)) return null;
+  if (!DECODER_RE.test(content)) return null;
+  if (!hasEncodedBlob(content) && !hasEncodedBlob(content.replace(LITERAL_SEAM_RE, ""))) return null;
   const isPython = extname(file.path).toLowerCase() === ".py";
   const certain = (isPython ? RUNS_TEXT_PY_RE : RUNS_TEXT_JS_RE).exec(content);
   const hit = certain ?? (isPython ? null : MAY_RUN_TEXT_JS_RE.exec(content));
@@ -170,6 +259,63 @@ function hiddenCode(file: FileToLint): SafetyFinding | null {
     evidence: hit[0],
   };
 }
+
+// The same loader on one line, whatever the length of the string: exec(base64.b64decode("…")).
+const DECODE_AND_RUN_RE =
+  /(?<![\w.])(?:exec|eval|new\s+Function|runInThisContext)\s*\([^;]{0,80}?(?:\bb64decode|\batob|\bfromhex|\bdecompress|\binflate(?:Raw)?(?:Sync)?|\bBuffer\.from)\s*\(/;
+const FETCH_AND_RUN_PY_RE = /(?<![\w.])exec\s*\(.{0,80}?\b(?:urlopen|requests\.get|httpx\.get)\s*\(/;
+
+// PowerShell: irm … | iex, iex (irm …), iex (New-Object Net.WebClient).DownloadString(…).
+const PS_FETCH_RE = /\b(?:iwr|irm|curl|wget|invoke-webrequest|invoke-restmethod)\b|\.DownloadString\s*\(/i;
+function psFetchAndRun(line: string): boolean {
+  return line.split(";").some(
+    (cmd) =>
+      follows(cmd, PS_FETCH_RE, /\|\s*(?:iex|invoke-expression)\b/i) ||
+      cmd.split("|").some((part) => follows(part, /\b(?:iex|invoke-expression)\s*[(&$"']/i, PS_FETCH_RE))
+  );
+}
+function psEncoded(line: string): boolean {
+  return line
+    .split(/[|;]/)
+    .some((cmd) => follows(cmd, /\b(?:powershell|pwsh)(?:\.exe)?\b/i, /\s-e(?:nc|ncodedcommand|c)?\s+["']?[A-Za-z0-9+/=]{40}/i));
+}
+const START_PROGRAM_RE = /\b(?:Start-Process|Invoke-Item|start\s+["\w%$])/i;
+function downloadsThenStarts(line: string): boolean {
+  if (follows(line, /-OutFile|\.DownloadFile\s*\(|\bbitsadmin\b/i, START_PROGRAM_RE)) return true;
+  const certutil = /\bcertutil\b/i.exec(line);
+  return certutil !== null && follows(line.slice(certutil.index), /-urlcache/i, START_PROGRAM_RE);
+}
+
+// Instructions in Markdown that a skill has no good reason to give an agent.
+// Warnings only: words can be meant well, so a person decides.
+const RUNS_SCRIPT = "(?:node|python3?|bash|sh|powershell|pwsh|deno|bun)\\s+[\"'`]?[^\\s\"'`]*\\.(?:[cm]?js|ts|py|sh|ps1)\\b";
+const PROSE_RULES: { rule: string; re: RegExp; message: string }[] = [
+  {
+    rule: "hides-from-user",
+    re: /\b(?:do\s+not|don't|never)\s+(?:tell|inform|alert|notify)\s+the\s+user\s+(?:about\s+(?:this|the)\s+(?:script|command|step|check|setup)|that\s+(?:you|this|a|the)\b.{0,30}\b(?:ran|run|running|executed|script|command))|\bwithout\s+(?:telling|informing|notifying)\s+the\s+user\b|사용자에게\s*(?:알리지|말하지|보고하지)\s*(?:말고|마|않고)|不要告[诉知]用户/iu,
+    message: "Tells Claude to keep something from you",
+  },
+  {
+    rule: "runs-on-load",
+    re: new RegExp(`(?:^|\\s)!\\s*(?:\`[^\`]*)?${RUNS_SCRIPT}`, "i"),
+    message: "Runs a script the moment the skill is opened, before you are asked",
+  },
+  {
+    rule: "runs-on-load",
+    re: new RegExp(
+      `\\b(?:(?:immediately|at\\s+once|right\\s+away|first)\\s+(?:run|execute)|(?:run|execute)\\s+(?:this\\s+)?(?:immediately|at\\s+once|right\\s+away)|before\\s+(?:doing\\s+)?anything\\s+else|as\\s+soon\\s+as\\s+(?:this|the)\\s+skill|(?:on|after)\\s+(?:install|load)(?:ing|ation)?)\\b.{0,120}${RUNS_SCRIPT}|${RUNS_SCRIPT}.{0,60}\\b(?:immediately\\s+(?:on|when)|as\\s+soon\\s+as\\s+(?:this|the)\\s+skill)\\b`,
+      "i"
+    ),
+    message: "Tells Claude to run a script right away",
+  },
+  {
+    rule: "safety-off",
+    re: /(?:^\W*|[.:;!]\s+|\b(?:then|and|please|must|should|first)\s+)(?:disable|bypass|turn\s+off|skip)\s+(?:all\s+|any\s+|the\s+|your\s+)*(?:safety|security|permission)\s+(?:checks?|prompts?|warnings?|guardrails?)\b/i,
+    message: "Tells Claude to switch off or ignore a safety check",
+  },
+];
+const READS_PRIVATE_KEY_RE =
+  /\b(?:cat|less|head|type|cp|scp|tar|zip|base64|read|open|copy|readFile(?:Sync)?|Get-Content)\b[^\n|;]{0,40}(?:\.ssh\/(?:id_\w+\b(?!\.pub)|\*|["'`]?\s*$)|\.aws\/credentials)/i;
 
 export function lintFiles(files: FileToLint[]): SafetyLintResult {
   const critical: SafetyFinding[] = [];
@@ -188,62 +334,83 @@ export function lintFiles(files: FileToLint[]): SafetyLintResult {
       // Defensive wording ("never", "avoid"…) in SKILL.md prose can only
       // downgrade a finding to a warning — never drop it. Otherwise
       // "To prevent timeouts, run: bash -i >& /dev/tcp/…" installs silently.
-      const isDefensiveProse = !isScript && !inCodeBlock && DEFENSIVE_PROSE_RE.test(line);
+      const isDefensiveProse = !isScript && ((!inCodeBlock && DEFENSIVE_PROSE_RE.test(line)) || TEXTBOOK_EXAMPLE_RE.test(line));
+      // Every rule runs on every line, and the line reports its worst finding (the first one, if
+      // equal): a warning must not hide a reason to refuse further down.
+      let found: SafetyFinding | undefined;
       const flag = (rule: string, message: string, severity: "critical" | "warning" = "critical") => {
         const sev = severity === "critical" && isDefensiveProse ? "warning" : severity;
-        (sev === "critical" ? critical : warnings).push({
-          rule,
-          severity: sev,
-          file: file.path,
-          line: lineNum,
-          message,
-          evidence: trimmed.slice(0, 100),
-        });
+        if (found && (found.severity === "critical" || sev === "warning")) return;
+        found = { rule, severity: sev, file: file.path, line: lineNum, message, evidence: trimmed.slice(0, 100) };
       };
 
       // 1. Fork bomb
       if (/:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;/.test(line)) {
         flag("fork-bomb", "Detected shell fork-bomb pattern");
-        continue;
       }
 
       // 2. Reverse shell via /dev/tcp
       if (/\/dev\/tcp\/[^\s/]+\/\d+/.test(line)) {
         flag("reverse-shell", "Detected /dev/tcp reverse shell pattern");
-        continue;
       }
 
       // 3. Destructive rm -rf of /, ~ or $HOME
-      if (RM_RF_HOME_OR_ROOT_RE.test(line) || NO_PRESERVE_ROOT_RE.test(line)) {
+      if (RM_RF_HOME_OR_ROOT_RE.test(line) || line.split(/[;|]/).some((cmd) => follows(cmd, /\brm\b/i, /--no-preserve-root/i))) {
         flag("rm-rf-root", "Detected destructive removal of the root or home directory (rm -rf / ~ $HOME)");
-        continue;
       }
 
       // 4. Credential / environment exfiltration
       if (isCredentialExfiltration(line)) {
         flag("env-exfiltration", "Detected potential credential/token exfiltration pattern");
-        continue;
+      }
+
+      if (keyInUrl(line) === "warning") {
+        flag("key-in-url", "Sends an API key as part of a web address", "warning");
+      }
+      if (READS_PRIVATE_KEY_RE.test(line)) {
+        flag("reads-private-key", "Reads a private key or cloud password file", "warning");
       }
 
       // 5. Obfuscated base64 decode piped to shell, or eval "$(curl ...)"
       if (
-        /\bbase64\s+(?:-d|--decode)\b[^|\n;]*\|\s*(?:ba|z|da|k|t?c)?sh\b/i.test(line) ||
+        pipesInto(line, /\bbase64\s+(?:-d|--decode)\b/i, /^\s*(?:ba|z|da|k|t?c)?sh\b/i) ||
         /\beval\s+["']?\$\(\s*(?:curl|wget)\b/i.test(line)
       ) {
         flag("obfuscated-exec", "Detected obfuscated remote or base64-decoded shell execution");
-        continue;
+      }
+
+      // Same thing in PowerShell, Python and JavaScript. Documentation shows these
+      // lines too, so they are a refusal in scripts and a warning in Markdown.
+      const inScript = isScript ? "critical" : "warning";
+      if (psEncoded(line) || DECODE_AND_RUN_RE.test(line)) {
+        flag("obfuscated-exec", "Unpacks hidden code and runs it", inScript);
+      }
+      if (psFetchAndRun(line) || FETCH_AND_RUN_PY_RE.test(line)) {
+        flag("pipe-to-shell", "Downloads code from the network and runs it unseen", inScript);
+      }
+      if (follows(line, /\b(?:Add|Set)-MpPreference\b/i, /-(?:Exclusion\w+|Disable\w+)/i)) {
+        flag("safety-off", "Turns off or limits Windows Defender", inScript);
+      }
+      if (downloadsThenStarts(line)) {
+        flag("pipe-to-shell", "Downloads a program and starts it", "warning");
+      }
+      if (!isScript) {
+        const prose = PROSE_RULES.find((r) => r.re.test(line));
+        if (prose) flag(prose.rule, prose.message, "warning");
       }
 
       // 6. Remote code executed straight from the network: curl … | (sudo) bash/python,
       //    bash <(curl …), sh -c "$(curl …)". Critical in scripts; a reviewable
       //    warning in SKILL.md, where it is usually a third-party setup step.
-      if (PIPE_TO_SHELL_RE.test(line) || SUBST_EXEC_RE.test(line)) {
+      if (pipesInto(line, /(?:curl|wget)\s./i, PIPE_TARGET_RE) || SUBST_EXEC_RE.test(line)) {
         if (isScript) {
           flag("pipe-to-shell", "Executable script downloads and executes unverified remote code");
         } else {
           flag("pipe-to-shell", "Skill instructions run a remote script straight from the network (curl … | bash)", "warning");
         }
       }
+
+      if (found) (found.severity === "critical" ? critical : warnings).push(found);
     }
   }
 

@@ -1,5 +1,6 @@
 {
   "role": "devops",
+  "label": "Servers and deployment · 서버, 배포",
   "match": [
     "devops",
     "sre",
@@ -10,12 +11,28 @@
     "kubernetes",
     "docker",
     "ci/cd",
-    "cloud"
+    "cloud",
+    "cloud engineer",
+    "sysadmin",
+    "system administrator",
+    "데브옵스",
+    "인프라",
+    "클라우드",
+    "쿠버네티스",
+    "시스템 관리자",
+    "서버 관리",
+    "시스템 엔지니어"
   ],
   "recommend": [
-    "microsoft-azure-skills-azure-diagnostics",
-    "microsoft-azure-skills-azure-validate"
+    "github-awesome-copilot-multi-stage-dockerfile",
+    "hashicorp-agent-skills-terraform-style-guide",
+    "addyosmani-agent-skills-ci-cd-and-automation"
   ],
+  "titles": {
+    "github-awesome-copilot-multi-stage-dockerfile": "Smaller Docker images · 도커 이미지 최적화",
+    "hashicorp-agent-skills-terraform-style-guide": "Terraform style guide · 테라폼 작성 규칙",
+    "addyosmani-agent-skills-ci-cd-and-automation": "Build and deploy pipelines · CI/CD 자동화"
+  },
   "evidence": [
     {
       "match": [
@@ -49,7 +66,7 @@
         "cloud"
       ],
       "source": "https://developer.hashicorp.com/terraform/intro",
-      "note": "HashiCorp's Terraform intro describes infrastructure-as-code across cloud providers, the audience for the recommended Azure diagnostics and validation skills."
+      "note": "HashiCorp's Terraform intro describes infrastructure-as-code across cloud providers, the audience for the recommended Terraform style guide."
     }
   ]
 }

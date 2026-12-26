@@ -9,6 +9,31 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.11.0] — 2026-12-26
+
+### Added
+- **A new terminal screen: `npx claude-omakase tui`.** It asks what you do (several answers are fine), then serves one skill per card: install, next, never show again, or enough. With skills already installed, it starts with the ones that need a look and says why. English and Korean, from 40 columns.
+- **Starter picks for legal, HR, finance, sales, customer support, product, design, marketing and development work.** Someone with two jobs gets picks for both.
+- **200+ more skills from Anthropic's own repositories** (`anthropics/skills`, `knowledge-work-plugins`, `financial-services`, `claude-plugins-official`), most with Korean search terms.
+- **"Stop suggesting skills" works.** Claude saves it, and the hooks and the chef skill stay quiet until you ask.
+- `check` and `doctor_skills` report skills whose `SKILL.md` points to files that are missing.
+
+### Changed
+- **Warnings say what could happen**, for example "Password leak risk", with the command behind them under "See why".
+- The starter pack is offered once. "Not now" rests a skill for a week, and "never" also covers near copies of it.
+- The hooks speak up less often and for better reasons: no onboarding after you have answered, and no suggestion from one or two stray words. Repeated work on documents now counts.
+- `list_installed_skills` returns a shorter reply to Claude.
+- The README starts with install, first use and removal.
+
+### Fixed
+- **Your edits survive.** Updating, reinstalling or removing a skill you changed asks first and keeps a backup. Skills installed by 0.10.0 or earlier ask once at their first update, because Omakase cannot tell whether you changed them.
+- A skill with many files no longer installs in part when GitHub's rate limit is hit.
+- **The safety check catches more**: split or hex-encoded loaders, PowerShell download-and-run, scripts that run when a skill loads, and instructions to hide things from you. A few API calls that were refused by mistake now install with a note.
+- A hostile file can no longer stall the scan.
+- Damaged state files and read-only folders no longer crash the hooks, the server or the terminal screen.
+- An older downloaded catalog no longer replaces a newer bundled one.
+- The README clean-up command keeps your backups.
+
 ## [0.10.0] — 2026-12-26
 
 ### Changed

@@ -1,33 +1,12 @@
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import type { CreateMessageRequestParamsBase } from "@modelcontextprotocol/sdk/types.js";
-import { claudeCodeSkillsDir, packageTemplatesDir } from "../paths.js";
-import { readFrontmatterScalar as readScalar } from "../adapters/github-skills.js";
+import { claudeCodeSkillsDir } from "../paths.js";
+import { readFrontmatterScalar } from "../adapters/github-skills.js";
 import { lintFiles } from "../safety.js";
-
-const draftEntrySchema = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1),
-  type: z.literal("claude_code_skill"),
-  description: z.string().min(1),
-  tags: z.array(z.string()).min(1),
-  verified: z.literal(false),
-  author: z.object({ name: z.string().min(1) }),
-  install: z.object({
-    skill_files: z.array(
-      z.object({
-        source: z.string().url().startsWith("https://"),
-        target: z.string().min(1),
-      })
-    ),
-  }),
-  source: z.object({
-    adapter: z.literal("propose_new_skill"),
-  }),
-});
 
 export const proposeNewSkillInput = z.object({
   task_description: z
@@ -41,51 +20,46 @@ export const proposeNewSkillInput = z.object({
     .regex(/^[a-z0-9][a-z0-9-]*[a-z0-9]$/)
     .optional()
     .describe(
-      "Slug for the new skill directory. If omitted, derived from task_description."
+      "Short English kebab-case name for the skill folder, e.g. 'friday-summary-email'. Always pass it when the description is not in English."
     ),
   triggers: z
     .array(z.string())
     .optional()
-    .describe("Keywords / phrases that should activate this skill in future sessions."),
+    .describe("2-3 phrases the user would really say to start this skill, in their own language. They are added to the description, which is what Claude matches on."),
   draft_body: z
     .string()
     .optional()
     .describe(
-      "Optional SKILL.md body. If provided, validated and written without sampling."
+      "The full SKILL.md, written by you. Needed on clients without MCP sampling, Claude Code included."
     ),
 });
 
-export const proposeNewSkillDescription = `Create a draft SKILL.md when no catalog entry matches the user's need.
+export const proposeNewSkillDescription = `Save a new SKILL.md when no catalog entry matches the user's need.
 
 When to call:
-  - find_skill returned no useful matches.
-  - The user described a workflow novel enough that it deserves its own skill.
+  - find_skill returned nothing that fits, the task recurs, AND the user said yes to a new skill.
+
+How:
+  - Write the SKILL.md yourself and pass it as draft_body, after the user has agreed to what it will do:
+      ---
+      name: <slug>
+      description: <what it does, and when to use it, including the phrases the user would say>
+      ---
+      then what to ask for, the steps, and one short example, in the user's language.
+    Everyday chores need plain steps only. Add scripts or commands only when the task really runs them.
+  - Without draft_body the tool asks the client to write the draft (MCP sampling). Many clients, Claude Code included, do not support that and get an error.
 
 Behavior:
-  - Uses MCP sampling to ask the LLM to write a tailored SKILL.md from scratch.
-  - Returns a clear error if the MCP host does not support sampling/createMessage.
-  - Validates frontmatter, required sections, catalog Entry shape, and resolvable install commands before writing.
-  - If draft_body is provided, validates that body and skips sampling.
-  - Writes the result to ~/.claude/skills/<slug>/SKILL.md; refuses if that skill already exists.
-  - The draft is intentionally lightweight — Claude (you) is expected to iterate
-    with the user, edit the file in place, and ultimately encourage them to PR it
-    back to the community.
-
-Suggested follow-up after calling:
-  1. Tell the user where the file landed.
-  2. Offer to refine triggers and instructions in a second pass.
-  3. Mention they can contribute it to https://github.com/gyuch-an02/claude-omakase/tree/main/handpicked once it's stable.`;
-
-type TaskType = "python-cli" | "node-script" | "shell-automation";
+  - Checks the frontmatter, any install commands and risky commands before writing.
+  - Writes to ~/.claude/skills/<slug>/SKILL.md; refuses if that skill already exists.`;
 
 export async function handle(
   args: z.infer<typeof proposeNewSkillInput>,
   server: Server
 ) {
-  let slug = args.slug ?? slugify(args.task_description);
+  let slug = args.slug ?? draftName(args.draft_body) ?? slugify(args.task_description);
   let taskDescription = args.task_description;
-  let triggers =
-    args.triggers && args.triggers.length > 0 ? args.triggers : derive_triggers(args.task_description);
+  let triggers = args.triggers ?? [];
   let conceptEdited = false;
   let conceptFormError: string | null = null;
 
@@ -112,7 +86,7 @@ export async function handle(
     });
     if (res && res.action === "accept" && res.content) {
       const c = res.content as Record<string, unknown>;
-      if (typeof c["slug"] === "string" && c["slug"].trim()) slug = slugify(c["slug"]);
+      if (typeof c["slug"] === "string" && c["slug"].trim()) slug = slugify(c["slug"]) || slug;
       if (typeof c["task_description"] === "string" && c["task_description"].trim()) {
         taskDescription = c["task_description"].trim();
       }
@@ -129,7 +103,7 @@ export async function handle(
   // root or fail the name===slug check confusingly. Validate before writing.
   if (!/^[a-z0-9][a-z0-9-]*[a-z0-9]$/.test(slug)) {
     throw new Error(
-      `could not derive a valid skill slug from the input; pass an explicit kebab-case slug`
+      `could not derive a valid skill slug from the input; pass a short English kebab-case slug, e.g. "friday-summary-email"`
     );
   }
 
@@ -141,11 +115,12 @@ export async function handle(
     );
   }
 
-  const body = args.draft_body
+  const draft = args.draft_body
     ? args.draft_body
     : await generateWithSampling(server, { slug, taskDescription, triggers });
+  const body = normalizeDescription(draft, triggers);
 
-  await validateSkillDraft(body, { slug, triggers });
+  await validateSkillDraft(body, { slug });
 
   // Run the same safety guardrail linter used by install_skill before writing.
   const safety = lintFiles([{ path: "SKILL.md", content: body }]);
@@ -177,11 +152,10 @@ export async function handle(
             `concept as-is. Tell the user and offer to refine slug/description/triggers in text.`,
         }
       : {}),
-    next_steps: [
-      `Open ${path} and refine the instructions.`,
-      "Test the skill by running a fresh Claude session.",
-      "When happy, copy SKILL.md content into a PR under handpicked/ in the claude-omakase repo.",
-    ],
+    next_step:
+      `Tell the user the skill is saved at ${path} and give them one phrase that starts it. ` +
+      `In Claude Code it works in this session (if it does not show up, run /reload-skills); other apps may need a new session. ` +
+      `Offer to try it now on a real example and adjust the file from what they say.`,
   };
 }
 
@@ -190,14 +164,14 @@ function elicitConceptForm(
   current: { slug: string; taskDescription: string; triggers: string[] }
 ): ReturnType<Server["elicitInput"]> {
   return server.elicitInput({
-    message: "Review the new skill's concept — edit anything before I draft it:",
+    message: "Here is the skill I am about to write. Change anything you like:",
     requestedSchema: {
       type: "object",
       properties: {
         slug: {
           type: "string",
-          title: "Skill id (slug)",
-          description: "kebab-case folder name under ~/.claude/skills/",
+          title: "Short name",
+          description: "English letters, numbers and hyphens, e.g. friday-summary-email",
           default: current.slug,
         },
         task_description: {
@@ -208,8 +182,8 @@ function elicitConceptForm(
         },
         triggers: {
           type: "string",
-          title: "Trigger phrases (comma-separated)",
-          description: "Phrases that should activate the skill later.",
+          title: "What you would say to start it",
+          description: "One or more phrases, separated by commas.",
           default: current.triggers.join(", "),
         },
       },
@@ -223,24 +197,24 @@ async function generateWithSampling(
   params: { slug: string; taskDescription: string; triggers: string[] }
 ): Promise<string> {
   const { slug, taskDescription, triggers } = params;
-  const triggersYaml = triggers.map((t) => `  - "${t}"`).join("\n");
+  const phrases = triggers.map((t) => `"${t}"`).join(", ");
 
   const prompt = `You are helping write a SKILL.md file for Claude Code.
 
-A SKILL.md is a markdown file that gives Claude a persistent set of instructions for a specific recurring task. It has YAML frontmatter (name, description, triggers) followed by markdown sections.
+A SKILL.md is a markdown file with instructions Claude follows for one recurring task. It has YAML frontmatter (name, description) followed by markdown.
 
 Write a complete, ready-to-use SKILL.md for the following task:
 
 Task description: ${taskDescription}
 
 Requirements:
-- slug (name field): ${slug}
-- triggers (phrases that activate this skill):
-${triggersYaml}
-- Include sections: "What this skill does", "When to activate", "Steps", "Examples"
-- Steps should be concrete and actionable
-- Examples should show realistic user messages and Claude responses
-- Keep it focused and practical — no fluff
+- name: ${slug}
+- description: one line in double quotes saying what the skill does and when to use it${phrases ? `, including these phrases the user says: ${phrases}` : ""}. Claude reads only this line when deciding whether to use the skill.
+- Body: what to ask the user for, numbered steps, what the result looks like, and one short example
+- Write in the language of the task description
+- Plain steps only. Add scripts or commands only if the task itself runs them
+- Ask before sending, deleting or publishing anything
+- Keep it short and concrete
 
 Output ONLY the SKILL.md content, starting with the YAML frontmatter (---).`;
 
@@ -292,59 +266,21 @@ Output ONLY the SKILL.md content, starting with the YAML frontmatter (---).`;
   return fenceIdx > 0 ? text.slice(fenceIdx) : text;
 }
 
-export async function validateSkillDraft(
-  body: string,
-  params: { slug: string; triggers: string[] }
-): Promise<void> {
+export async function validateSkillDraft(body: string, params: { slug: string }): Promise<void> {
   const frontmatter = parseFrontmatter(body);
-  const name = readFrontmatterScalar(frontmatter, "name");
-  const description = readFrontmatterScalar(frontmatter, "description");
-  const triggers = readFrontmatterList(frontmatter, "triggers");
 
-  if (name !== params.slug) {
+  if (readFrontmatterScalar(frontmatter, "name") !== params.slug) {
     throw new Error(`draft frontmatter name must be "${params.slug}"`);
   }
-  if (!description) {
+  if (!readFrontmatterScalar(frontmatter, "description")) {
     throw new Error("draft frontmatter is missing description");
   }
-  if (triggers.length === 0) {
-    throw new Error("draft frontmatter is missing triggers");
+  if (!body.replace(FRONTMATTER_RE, "").trim()) {
+    throw new Error("draft has no instructions after the frontmatter");
   }
-
-  for (const section of [
-    "What this skill does",
-    "When to activate",
-    "Steps",
-    "Examples",
-  ]) {
-    if (!new RegExp(`^##\\s+${escapeRegExp(section)}\\s*$`, "im").test(body)) {
-      throw new Error(`draft is missing required section: ${section}`);
-    }
-  }
-
   if (/{{[^}]+}}/.test(body)) {
     throw new Error("draft contains unresolved template placeholders");
   }
-
-  const draftEntry = {
-    id: params.slug,
-    name,
-    type: "claude_code_skill",
-    description,
-    tags: triggers,
-    verified: false,
-    author: { name: "local-user" },
-    install: {
-      skill_files: [
-        {
-          source: `https://example.invalid/${params.slug}/SKILL.md`,
-          target: "SKILL.md",
-        },
-      ],
-    },
-    source: { adapter: "propose_new_skill" },
-  };
-  draftEntrySchema.parse(draftEntry);
 
   await checkInstallCommands(body);
 }
@@ -352,52 +288,63 @@ export async function validateSkillDraft(
 function samplingUnsupportedMessage(): string {
   return (
     "host does not support sampling/createMessage for propose_new_skill. " +
-    "Use a Claude Code MCP host with sampling support, or pass draft_body to skip sampling."
+    "Write the SKILL.md yourself (frontmatter with name and description, then the steps) and call again with it in draft_body."
   );
 }
 
+const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+
+function draftName(draft: string | undefined): string | undefined {
+  const frontmatter = draft?.match(FRONTMATTER_RE)?.[1];
+  return (frontmatter && readFrontmatterScalar(frontmatter, "name")) || undefined;
+}
+
+/**
+ * Claude Code matches a skill on its description alone and drops the whole
+ * frontmatter when the YAML is broken, e.g. by an unquoted "Weekly: turn notes…".
+ * So quote the line and add any trigger phrase it does not mention yet.
+ */
+export function normalizeDescription(draft: string, triggers: string[]): string {
+  const frontmatter = draft.match(FRONTMATTER_RE)?.[1];
+  const line = frontmatter?.match(/^description:[ \t]*(\S.*(?:\r?\n(?:[ \t]+\S.*|[ \t]*(?=\r?\n[ \t]+\S)))*)/m);
+  if (!frontmatter || !line?.[1]) return draft;
+
+  const raw = line[1].trim();
+  let text: string;
+  if (/^[|>]/.test(raw)) text = readFrontmatterScalar(frontmatter, "description") ?? "";
+  else if (/^"(?:[^"\\]|\\.)*"$/.test(raw)) text = parseDoubleQuoted(raw);
+  else if (/^'(?:[^']|'')*'$/.test(raw)) text = raw.slice(1, -1).replaceAll("''", "'");
+  else text = raw;
+  text = text.replace(/\s+/g, " ").trim();
+  if (!text) return draft;
+
+  const missing = triggers.filter((t) => t.trim() && !text.toLowerCase().includes(t.trim().toLowerCase()));
+  if (missing.length > 0) text += ` (${missing.map((t) => `"${t.trim()}"`).join(", ")})`;
+  // JSON string syntax is valid YAML.
+  const fixed = frontmatter.replace(line[0], () => `description: ${JSON.stringify(text)}`);
+  return draft.replace(frontmatter, () => fixed);
+}
+
+function parseDoubleQuoted(raw: string): string {
+  try {
+    return JSON.parse(raw.replace(/\s+/g, " ")) as string;
+  } catch {
+    return raw.slice(1, -1); // a YAML-only escape such as \x41: keep the text as written
+  }
+}
+
 function parseFrontmatter(body: string): string {
-  const match = body.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  const match = body.match(FRONTMATTER_RE);
   if (!match?.[1]) {
     throw new Error("draft must start with YAML frontmatter");
   }
   return match[1];
 }
 
-// One frontmatter reader for the repo (handles YAML block scalars like `description: |`).
-function readFrontmatterScalar(frontmatter: string, key: string): string | null {
-  return readScalar(frontmatter, key);
-}
-
-function readFrontmatterList(frontmatter: string, key: string): string[] {
-  const inline = frontmatter.match(new RegExp(`^${escapeRegExp(key)}:\\s*\\[(.*?)\\]\\s*$`, "m"));
-  if (inline?.[1]) {
-    return inline[1]
-      .split(",")
-      .map((item) => stripYamlQuotes(item.trim()))
-      .filter(Boolean);
-  }
-
-  const block = frontmatter.match(new RegExp(`^${escapeRegExp(key)}:\\s*\\r?\\n((?:\\s+-\\s+.+\\r?\\n?)+)`, "m"));
-  if (!block?.[1]) {
-    return [];
-  }
-
-  return block[1]
-    .split(/\r?\n/)
-    .map((line) => line.match(/^\s+-\s+(.+?)\s*$/)?.[1])
-    .filter((item): item is string => Boolean(item))
-    .map((item) => stripYamlQuotes(item));
-}
-
-function stripYamlQuotes(value: string): string {
-  return value.replace(/^["']|["']$/g, "");
-}
-
 async function checkInstallCommands(body: string): Promise<void> {
   const checks = [
-    ...findRegistryCommands(body, /\b(?:npm\s+(?:install|add)|npx)\s+([^\n]+)/gi, "npm"),
-    ...findRegistryCommands(body, /\b(?:(?:python\s+-m\s+)?pip(?:x)?\s+(?:install|run)|uvx)\s+([^\n]+)/gi, "pypi"),
+    ...findRegistryCommands(body, /\b(?:npm\s+(?:install|add)|npx)[ \t]+([^\n]+)/gi, "npm"),
+    ...findRegistryCommands(body, /\b(?:(?:python\s+-m\s+)?pip(?:x)?\s+(?:install|run)|uvx)[ \t]+([^\n]+)/gi, "pypi"),
   ];
 
   for (const check of checks) {
@@ -418,7 +365,8 @@ function findRegistryCommands(
 
 function firstPackageToken(args: string, registry: "npm" | "pypi"): string | null {
   for (const token of args.split(/\s+/)) {
-    const cleaned = token.trim().replace(/[.,;:)]+$/g, "");
+    // Stop at a closing backtick or quote: "`npm install foo`를 실행" names foo.
+    const cleaned = token.replace(/^["'(`]+/, "").replace(/["'`].*$/, "").replace(/[.,;:)]+$/, "");
     if (!cleaned || cleaned.startsWith("-")) {
       continue;
     }
@@ -439,7 +387,7 @@ function stripNpmVersion(packageName: string): string {
 }
 
 function stripPypiVersion(packageName: string): string {
-  return packageName.split(/[<>=~!]/)[0] ?? packageName;
+  return packageName.split(/[<>=~![]/)[0] ?? packageName;
 }
 
 async function assertPackageResolves(
@@ -462,66 +410,11 @@ async function assertPackageResolves(
   }
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function detectType(description: string): TaskType {
-  const d = description.toLowerCase();
-  if (/python|\.py\b|pip\b|venv|pandas|numpy|django|flask|fastapi|pytest/.test(d)) {
-    return "python-cli";
-  }
-  if (/\bnode\b|npm\b|\.js\b|\.ts\b|typescript|express|nextjs|next\.js|react|vitest|jest/.test(d)) {
-    return "node-script";
-  }
-  return "shell-automation";
-}
-
-function renderTemplate(params: {
-  slug: string;
-  taskDescription: string;
-  triggers: string[];
-  type: TaskType;
-}): string {
-  const { slug, taskDescription, triggers, type } = params;
-  const templatePath = join(packageTemplatesDir(), type, "SKILL.md");
-
-  if (!existsSync(templatePath)) {
-    throw new Error(`template not found: ${templatePath} (type: ${type})`);
-  }
-  const raw = readFileSync(templatePath, "utf8");
-
-  const triggersCsv = triggers.map((t) => JSON.stringify(t)).join(", ");
-  const triggersBullets = triggers.map((t) => `- "${t}"`).join("\n");
-
-  return raw
-    .replaceAll("{{slug}}", slug)
-    .replaceAll("{{task_description}}", taskDescription)
-    .replaceAll("{{triggers}}", triggersCsv)
-    .replaceAll("{{triggers_bullets}}", triggersBullets)
-    .replaceAll("{{generated_at}}", new Date().toISOString());
-}
-
 function slugify(s: string): string {
   return s
     .toLowerCase()
     .normalize("NFKD")
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 40);
+    .slice(0, 40)
+    .replace(/^-|-$/g, "");
 }
-
-function derive_triggers(s: string): string[] {
-  return [
-    ...new Set(
-      s
-        .toLowerCase()
-        .split(/[^a-z0-9가-힣]+/)
-        .filter((w) => w.length > 3)
-        .slice(0, 6)
-    ),
-  ];
-}
-
-// renderTemplate kept for potential direct use (e.g. tests, draft_body generation).
-export { renderTemplate, detectType };

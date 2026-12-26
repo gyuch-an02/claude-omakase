@@ -5,6 +5,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { omakaseStateDir } from "./paths.js";
+import type { Entry } from "./types.js";
 
 function file(): string {
   return join(omakaseStateDir(), "declined.json");
@@ -22,6 +23,24 @@ export function load(): Set<string> {
 
 export function has(id: string): boolean {
   return load().has(id);
+}
+
+/**
+ * Test for entries to leave out of searches: the declined ones and their near twins, which have
+ * the same name or, from two words up, extend it ("sql-optimization" → "sql-optimization-patterns").
+ * undefined when nothing was declined.
+ */
+export function excluder(entries: Entry[]): ((e: Entry) => boolean) | undefined {
+  const ids = load();
+  if (ids.size === 0) return undefined;
+  const key = (name: string) => name.trim().toLowerCase().replace(/[\s_]+/g, "-");
+  const extendsName = (long: string, short: string) => short.includes("-") && long.startsWith(`${short}-`);
+  const names = entries.filter((e) => ids.has(e.id)).map((e) => key(e.name));
+  return (e) => {
+    if (ids.has(e.id)) return true;
+    const name = key(e.name);
+    return names.some((n) => n === name || extendsName(name, n) || extendsName(n, name));
+  };
 }
 
 /** Add an id to the permanent declined list (idempotent). */

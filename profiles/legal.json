@@ -1,0 +1,46 @@
+{
+  "role": "legal",
+  "label": "Contracts and legal work · 계약, 법무",
+  "match": [
+    "lawyer",
+    "attorney",
+    "legal",
+    "legal counsel",
+    "in-house counsel",
+    "general counsel",
+    "counsel",
+    "paralegal",
+    "contract manager",
+    "변호사",
+    "법무",
+    "법무사",
+    "변리사",
+    "법률",
+    "로펌",
+    "계약 담당"
+  ],
+  "recommend": [
+    "anthropics-knowledge-work-plugins-legal-skills-review-contract",
+    "anthropics-knowledge-work-plugins-legal-skills-triage-nda",
+    "anthropics-skills-docx",
+    "eigent-ai-eigent-resources-example-skills-pdf-skill-md"
+  ],
+  "skip": [
+    "quick-review",
+    "write-a-skill"
+  ],
+  "titles": {
+    "anthropics-knowledge-work-plugins-legal-skills-review-contract": "Review a contract · 계약서 검토",
+    "anthropics-knowledge-work-plugins-legal-skills-triage-nda": "Check an NDA before signing · 비밀유지계약서 확인"
+  },
+  "evidence": [
+    {
+      "match": [
+        "lawyer",
+        "attorney"
+      ],
+      "source": "https://github.com/anthropics/knowledge-work-plugins",
+      "note": "Anthropic's legal skills review contracts and NDAs from a pasted or attached file, using general commercial standards when no company rules exist."
+    }
+  ]
+}

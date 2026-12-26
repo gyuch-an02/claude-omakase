@@ -130,14 +130,26 @@ export function cleanAltQueries(query: string, altQueries: readonly string[] = [
  */
 export const WEAK_SHARE = 0.25;
 
+/**
+ * Below this share the top result often only shares a word with the request ("trip" → "round-trip").
+ * On the 92 keyword queries of evals/judges/contrast-cases.mjs it marks 30 of 40 requests no skill
+ * fits and 5 of 52 that have one, so use it to ask Claude for a second look, never to hide results.
+ */
+export const UNSURE_SHARE = 0.45;
+
+/** True when even the best result covers less than half of a KEYWORD query (whole sentences always score low). */
+export function isUnsureMatch(entries: Entry[], query: string, opts: SearchOptions = {}): boolean {
+  return isWeakQuery(entries, query, opts, UNSURE_SHARE);
+}
+
 /** True when the main query alone finds little: nothing, or only entries that match a small part of it. */
-export function isWeakQuery(entries: Entry[], query: string, opts: SearchOptions = {}): boolean {
+export function isWeakQuery(entries: Entry[], query: string, opts: SearchOptions = {}, share = WEAK_SHARE): boolean {
   const exact = query.trim().toLowerCase();
   if (exact.length === 0) return true;
   // An exact id lookup is as strong as a query gets.
   if (entries.some((e) => e.id.toLowerCase() === exact && !opts.exclude?.(e))) return false;
   const index = opts.index ?? getNgramIndex(entries);
-  return bestMatchShare(index, query, opts.exclude ? { skip: opts.exclude } : {}) < WEAK_SHARE;
+  return bestMatchShare(index, query, opts.exclude ? { skip: opts.exclude } : {}) < share;
 }
 
 export interface SearchManyOptions extends SearchOptions {

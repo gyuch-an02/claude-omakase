@@ -6,6 +6,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// Spawned hooks inherit the environment; a developer's own paths must not leak in.
+for (const k of ["CLAUDE_CONFIG_DIR", "CLAUDE_OMAKASE_SKILLS_DIR", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"]) {
+  delete process.env[k];
+}
+
 const HOOK = fileURLToPath(new URL("./omakase-suggest.mjs", import.meta.url));
 
 const ENTRY = {

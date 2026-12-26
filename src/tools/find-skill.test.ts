@@ -66,9 +66,10 @@ test("find_skill: empty catalog returns zero matches without throwing", async (t
 async function withCatalog<T>(entries: object[], fn: () => Promise<T>): Promise<T> {
   const cacheDir = await mkdtemp(join(tmpdir(), "omakase-cache-"));
   const home = await mkdtemp(join(tmpdir(), "omakase-home-"));
-  const saved = { c: process.env["XDG_CACHE_HOME"], u: process.env["CLAUDE_OMAKASE_CATALOG_URL"], h: process.env["HOME"] };
+  const saved = { c: process.env["XDG_CACHE_HOME"], u: process.env["CLAUDE_OMAKASE_CATALOG_URL"], h: process.env["HOME"], d: process.env["XDG_DATA_HOME"] };
   process.env["XDG_CACHE_HOME"] = cacheDir;
   process.env["HOME"] = home;
+  process.env["XDG_DATA_HOME"] = join(home, "data"); // the block list lives here
   delete process.env["CLAUDE_OMAKASE_CATALOG_URL"];
   await mkdir(join(cacheDir, "claude-omakase"), { recursive: true });
   await writeFile(
@@ -79,7 +80,7 @@ async function withCatalog<T>(entries: object[], fn: () => Promise<T>): Promise<
   try {
     return await fn();
   } finally {
-    for (const [k, v] of [["XDG_CACHE_HOME", saved.c], ["CLAUDE_OMAKASE_CATALOG_URL", saved.u], ["HOME", saved.h]] as const) {
+    for (const [k, v] of [["XDG_CACHE_HOME", saved.c], ["CLAUDE_OMAKASE_CATALOG_URL", saved.u], ["HOME", saved.h], ["XDG_DATA_HOME", saved.d]] as const) {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
@@ -113,7 +114,7 @@ test("find_skill: one compact line per candidate, no duplicated table, default l
     assert.deepEqual(Object.keys(res).sort(), ["catalog_generated_at", "matches", "next_step", "total_in_catalog"]);
     assert.ok(res.matches.length <= 15);
     assert.ok(res.matches.every((m) => typeof m === "string" && !m.includes("\n")));
-    assert.equal(res.matches[0], "pdf-to-xlsx|✓ extract tables from PDF files into Excel");
+    assert.equal(res.matches[0], "pdf-to-xlsx|✓ extract tables from PDF files into Excel [by t]");
     assert.match(res.next_step, /single best candidate/i);
   });
 });
@@ -123,6 +124,15 @@ test("find_skill: a Korean question is not an empty result", async () => {
     const res = await handle(findSkillInput.parse({ task_description: "슬랙으로 알림을 보내고 싶어" }));
     assert.equal(res.matches.length, 1);
     assert.ok(res.matches[0]!.startsWith("slack-notify|"));
+  });
+});
+
+test("find_skill: asks for a second look when the best match only shares a word", async () => {
+  await withCatalog([skill("nwb", "round-trip file conversion for neuroscience data"), skill("pdf", "merge and split pdf files"), skill("travel-ads", "travel ads"), skill("hotel-db", "hotel schema"), skill("itinerary-json", "itinerary parser")], async () => {
+    const weak = await handle(findSkillInput.parse({ task_description: "trip itinerary travel hotel" }));
+    assert.match(weak.next_step, /weak matches/);
+    const good = await handle(findSkillInput.parse({ task_description: "merge pdf" }));
+    assert.doesNotMatch(good.next_step, /weak matches/);
   });
 });
 
@@ -254,4 +264,10 @@ test("find_skill schema: alt_queries is an optional string list the model can re
   assert.match(findSkillDescription, /They are a fallback/);
   assert.equal(findSkillInput.parse({ task_description: "x" }).alt_queries, undefined);
   assert.throws(() => findSkillInput.parse({ task_description: "x", alt_queries: "not a list" }));
+});
+
+test("find_skill: `query` is read as task_description, with the same validation", () => {
+  assert.equal(findSkillInput.parse({ query: "pdf merge" }).task_description, "pdf merge");
+  assert.equal(findSkillInput.parse({ query: "a", task_description: "b" }).task_description, "b");
+  for (const bad of [{ query: "" }, { query: 3 }, {}, null, "pdf"]) assert.throws(() => findSkillInput.parse(bad));
 });

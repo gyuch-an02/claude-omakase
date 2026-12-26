@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { renderSkillTable, renderChecklist, compactLine, type RenderRow } from "./render.js";
+import { renderSkillTable, renderChecklist, compactLine, summary, type RenderRow } from "./render.js";
 
 const rows: RenderRow[] = [
   {
@@ -76,6 +76,10 @@ test("renderChecklist: empty input says the pack is complete", () => {
 test("compactLine: one line, id|description, verified marked, pipes and newlines neutralised", () => {
   assert.equal(compactLine({ id: "a", description: "Does a thing\nover two lines" }), "a|Does a thing over two lines");
   assert.equal(compactLine({ id: "a", description: "x y z", verified: true }), "a|✓ x y z");
+  assert.equal(
+    compactLine({ id: "a", description: "x y z", source_trust: "official", author: { name: "acme|co" } }),
+    "a|x y z [official, by acme/co]"
+  );
   assert.equal(compactLine({ id: "a|b", description: "uses | pipes" }), "a/b|uses / pipes");
 });
 
@@ -88,6 +92,19 @@ test("compactLine: strips the 'Use this skill whenever…' lead-in and clips lon
   assert.ok(line.length <= "docx|".length + 110, `clipped (${line.length})`);
 });
 
+test("compactLine: 'when the user requests to…' is a lead-in too", () => {
+  assert.equal(compactLine({ id: "a", description: "Use this skill when the user requests to review academic papers" }), "a|review academic papers");
+});
+
 test("compactLine: keeps the original text when stripping would leave almost nothing", () => {
   assert.equal(compactLine({ id: "a", description: "Use this skill" }), "a|Use this skill");
+});
+
+test("summary: a readable sentence, in both languages when the catalog has them", () => {
+  assert.equal(summary({ description: "Use this skill whenever the user wants to create Word documents (.docx files). Triggers include: x" }), "Create Word documents (.docx files).");
+  assert.match(summary({ description: "Use this skill any time a spreadsheet file is the primary input." }), /^Use this skill any time a spreadsheet/);
+  assert.equal(
+    summary({ description: "x", when: { en: "to find papers", ko: "논문을 찾고 싶을 때" } }),
+    "Use it to find papers · 논문을 찾고 싶을 때"
+  );
 });

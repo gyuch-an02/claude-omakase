@@ -1,5 +1,6 @@
 {
   "role": "frontend-dev",
+  "label": "Websites and web apps · 웹 프론트엔드",
   "match": [
     "frontend",
     "front-end",
@@ -8,27 +9,61 @@
     "typescript",
     "javascript",
     "ui engineer",
-    "playwright"
+    "playwright",
+    "front end",
+    "frontend developer",
+    "web dev",
+    "vue",
+    "svelte",
+    "next.js",
+    "css",
+    "프론트엔드",
+    "프런트엔드",
+    "웹 개발",
+    "웹개발",
+    "퍼블리셔",
+    "리액트"
   ],
-  "recommend": ["playwright", "openai-docs"],
+  "recommend": [
+    "anthropics-skills-frontend-design",
+    "vercel-labs-agent-skills-web-design-guidelines",
+    "anthropics-skills-webapp-testing"
+  ],
+  "titles": {
+    "anthropics-skills-frontend-design": "Better-looking web pages · 웹 화면 디자인",
+    "vercel-labs-agent-skills-web-design-guidelines": "Website design check · 웹 디자인 점검",
+    "anthropics-skills-webapp-testing": "Web app testing · 웹 앱 테스트"
+  },
   "evidence": [
     {
-      "match": ["javascript", "typescript", "web developer"],
+      "match": [
+        "javascript",
+        "typescript",
+        "web developer"
+      ],
       "source": "https://survey.stackoverflow.co/2024/technology",
       "note": "Stack Overflow's 2024 technology results place JavaScript and TypeScript among widely used developer technologies."
     },
     {
-      "match": ["react", "frontend", "front-end"],
+      "match": [
+        "react",
+        "frontend",
+        "front-end"
+      ],
       "source": "https://survey.stackoverflow.co/2024/technology",
       "note": "The same survey tracks React among major web frameworks and technologies."
     },
     {
-      "match": ["ui engineer"],
+      "match": [
+        "ui engineer"
+      ],
       "source": "https://frontendmasters.com/guides/front-end-handbook/2024/",
       "note": "The Front-End Developer Handbook frames frontend work around UI implementation, web platform skills, and user-facing engineering."
     },
     {
-      "match": ["playwright"],
+      "match": [
+        "playwright"
+      ],
       "source": "https://playwright.dev/",
       "note": "Playwright is a mainstream browser automation and end-to-end testing tool for web apps."
     }

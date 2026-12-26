@@ -1,10 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { recommendInput, handle } from "./recommend.js";
+import { handle as listInstalled } from "./list-installed.js";
+import { handle as setProfile } from "./set-profile.js";
 import type { Entry } from "../types.js";
 
 // Minimal fake MCP server exposing only what serveStarterPack touches.
@@ -40,6 +42,118 @@ function offlineStarter(id: string, tags: string[] = []): Entry {
     source: { adapter: "test" },
   };
 }
+
+const accept = (content: Record<string, unknown>) =>
+  fakeServer({ elicitation: true, elicitResult: { action: "accept", content } });
+
+test("recommend_skills: the starter pack is offered until answered, then stays quiet", async (t) => {
+  const pack = [offlineStarter("grill-me"), offlineStarter("quick-review")];
+  for (const server of [
+    fakeServer({ elicitation: true, elicitResult: { action: "decline" } }),
+    accept({}),
+    accept({ "grill-me": true }),
+  ]) {
+    await withIsolatedOmakaseState(t, pack);
+    assert.notEqual((await handle(recommendInput.parse({}), server)).mode, "quiet");
+    const again = await handle(recommendInput.parse({}), server);
+    assert.equal(again.mode, "quiet");
+    assert.deepEqual(again.recommendations, []);
+    const file = join(process.env["XDG_DATA_HOME"]!, "claude-omakase", "onboarding.json");
+    assert.equal((JSON.parse(await readFile(file, "utf8")) as { answered: unknown }).answered, true);
+    assert.match((await listInstalled()).next_step, /already answered/);
+    // An explicit ask still works.
+    assert.equal((await handle(recommendInput.parse({ context: "quick review" }), server)).mode, "profile-search");
+  }
+});
+
+test("recommend_skills: one cancel is not an answer, three are", async (t) => {
+  await withIsolatedOmakaseState(t, [offlineStarter("grill-me")]);
+  const server = fakeServer({ elicitation: true, elicitResult: { action: "cancel" } });
+  for (const mode of ["cancelled", "cancelled", "cancelled", "quiet"]) {
+    assert.equal((await handle(recommendInput.parse({}), server)).mode, mode);
+  }
+});
+
+test("recommend_skills: failed pickers and failed installs do not count as an answer", async (t) => {
+  await withIsolatedOmakaseState(t, [
+    starterEntry({ id: "fail-a", name: "Fail A", description: "Fails.", tags: ["starter-pack"] }),
+  ]);
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("down", { status: 503 });
+  t.after(() => {
+    globalThis.fetch = origFetch;
+  });
+  assert.equal((await handle(recommendInput.parse({}), accept({ "fail-a": true }))).mode, "install-failed");
+  const broken = fakeServer({ elicitation: true, elicitThrows: "timed out" });
+  assert.equal((await handle(recommendInput.parse({}), broken)).mode, "picker-error");
+  assert.equal((await handle(recommendInput.parse({}))).mode, "starter-pack");
+});
+
+test("recommend_skills: a text answer is recorded with starter_pack_answered", async (t) => {
+  await withIsolatedOmakaseState(t, [offlineStarter("grill-me")]);
+  assert.match((await handle(recommendInput.parse({}))).next_step, /starter_pack_answered: true/);
+  assert.equal((await handle(recommendInput.parse({ starter_pack_answered: true }))).mode, "quiet");
+  assert.equal((await handle(recommendInput.parse({}))).mode, "quiet");
+});
+
+test("recommend_skills: new work re-opens the pack, restating the role does not", async (t) => {
+  await withIsolatedOmakaseState(t, [offlineStarter("grill-me")], [], { role: "lawyer" });
+  await handle(recommendInput.parse({}), accept({}));
+  await setProfile({ role: "Lawyer" });
+  assert.equal((await handle(recommendInput.parse({}))).mode, "quiet");
+  await setProfile({ role: "designer" });
+  assert.equal((await handle(recommendInput.parse({}))).mode, "starter-pack");
+});
+
+test("recommend_skills: a non-developer never sees quick-review, in the full or the gap picker", async (t) => {
+  const pack = ["grill-me", "quick-review", "understand-anything"].map((id) => offlineStarter(id));
+  await withIsolatedOmakaseState(t, pack, [], { role: "변호사" });
+  const full = await handle(recommendInput.parse({}));
+  assert.deepEqual(full.recommendations.map((r) => r.id).sort(), ["grill-me", "understand-anything"]);
+  await withIsolatedOmakaseState(t, pack, ["grill-me"], { role: "변호사" });
+  const gap = await handle(recommendInput.parse({}));
+  assert.deepEqual(gap.recommendations.map((r) => r.id), ["understand-anything"]);
+});
+
+test("recommend_skills: at most six boxes; skills under a plain or plugin folder name count as installed", async (t) => {
+  const docx: Entry = { ...offlineStarter("anthropics-skills-docx"), name: "docx" };
+  const pack = [docx, ...Array.from({ length: 8 }, (_, i) => offlineStarter(`skill-${i}`))];
+  await withIsolatedOmakaseState(t, pack, ["docx"], { role: "lawyer" });
+  const plugins = join(process.env["CLAUDE_CONFIG_DIR"]!, "plugins");
+  await mkdir(join(plugins, "omakase", "skills", "skill-0"), { recursive: true });
+  await writeFile(
+    join(plugins, "installed_plugins.json"),
+    JSON.stringify({ plugins: { omakase: [{ installPath: join(plugins, "omakase") }] } })
+  );
+  const ids = (await handle(recommendInput.parse({}))).recommendations.map((r) => r.id);
+  assert.equal(ids.length, 6);
+  assert.ok(!ids.includes("anthropics-skills-docx") && !ids.includes("skill-0"));
+});
+
+test("recommend_skills: picker titles are plain words and carry no control characters", async (t) => {
+  const docx: Entry = { ...offlineStarter("anthropics-skills-docx"), name: "docx" };
+  const odd: Entry = { ...offlineStarter("odd"), name: "O\x1b[31mdd", description: "Does\x1b[2J a useful thing." };
+  await withIsolatedOmakaseState(t, [docx, odd], [], { role: "office worker" });
+  let asked = "";
+  await handle(recommendInput.parse({}), {
+    getClientCapabilities: () => ({ elicitation: {} }),
+    elicitInput: async (req: unknown) => {
+      asked = JSON.stringify(req);
+      return { action: "cancel" };
+    },
+  } as never);
+  assert.match(asked, /"title":"Word documents · 워드 문서"/);
+  assert.ok(!asked.includes("001b"), "escape characters are stripped");
+});
+
+test("recommend_skills: a damaged profile.json is ignored field by field", async (t) => {
+  for (const raw of [null, [], "text", { role: 42, languages: "python" }]) {
+    await withIsolatedOmakaseState(t, [offlineStarter("grill-me")], [], raw as never);
+    const res = await handle(recommendInput.parse({}));
+    assert.equal(res.mode, "starter-pack");
+    assert.deepEqual(res.profile_summary, {});
+  }
+});
 
 test("recommend_skills: first-time user with explicit context gets a catalog match, not forced starter pack", async (t) => {
   await withIsolatedOmakaseState(t, [
@@ -176,7 +290,7 @@ test("recommend_skills: incomplete starter pack returns ALL missing staples as a
   assert.deepEqual([...result.missing_starter_pack].sort(), ["quick-review", "write-a-skill"]);
 });
 
-test("recommend_skills: complete starter pack falls through to verified-defaults", async (t) => {
+test("recommend_skills: complete starter pack has nothing to offer, until the role changes", async (t) => {
   await withIsolatedOmakaseState(
     t,
     [
@@ -198,8 +312,10 @@ test("recommend_skills: complete starter pack falls through to verified-defaults
 
   const result = await handle(recommendInput.parse({}));
 
-  assert.equal(result.mode, "verified-defaults");
-  assert.ok(result.recommendations.every((r) => r.id !== "grill-me"));
+  assert.equal(result.mode, "quiet");
+  assert.match((await listInstalled()).next_step, /already answered/, "and the role question stops too");
+  await setProfile({ role: "designer" });
+  assert.doesNotMatch((await listInstalled()).next_step, /already answered/);
 });
 
 test("recommend_skills: whitespace-only context does not suppress the gap nudge", async (t) => {
@@ -309,13 +425,13 @@ test("recommend_skills: profile IDE preferences participate in ranking", async (
         id: "jupyter-notebook",
         name: "Jupyter Notebook",
         description: "Work with notebooks and data analysis.",
-        tags: ["jupyter", "notebook", "python", "data"],
+        tags: ["starter-pack", "jupyter", "notebook", "python", "data"],
       }),
       starterEntry({
         id: "playwright",
         name: "Playwright",
         description: "Browser automation and frontend testing.",
-        tags: ["browser", "testing", "frontend"],
+        tags: ["starter-pack", "browser", "testing", "frontend"],
       }),
     ],
     ["seed-skill"],
@@ -324,7 +440,7 @@ test("recommend_skills: profile IDE preferences participate in ranking", async (
 
   const result = await handle(recommendInput.parse({}));
 
-  assert.equal(result.mode, "profile-search");
+  assert.equal(result.mode, "starter-pack-gap");
   assert.equal(result.recommendations[0]?.id, "jupyter-notebook");
 });
 
@@ -448,7 +564,8 @@ test("recommend_skills: declined picker installs nothing", async (t) => {
     fakeServer({ elicitation: true, elicitResult: { action: "cancel" } })
   );
 
-  assert.equal(res.mode, "declined");
+  assert.equal(res.mode, "cancelled");
+  assert.ok("first_pick" in res && res.first_pick.id, "a direct question can still be answered");
   assert.equal(res.starter_pack, "starter-pack");
   assert.equal(res.installed.length, 0);
   assert.equal(existsSync(join(skillsDir, "grill-me")), false);
@@ -500,18 +617,20 @@ async function withIsolatedOmakaseState(
   const originalData = process.env["XDG_DATA_HOME"];
   const originalSkills = process.env["CLAUDE_OMAKASE_SKILLS_DIR"];
   const originalRemote = process.env["CLAUDE_OMAKASE_CATALOG_URL"];
+  const originalClaude = process.env["CLAUDE_CONFIG_DIR"];
 
   process.env["XDG_CACHE_HOME"] = join(root, "cache");
   process.env["XDG_CONFIG_HOME"] = join(root, "config");
   process.env["XDG_DATA_HOME"] = join(root, "data");
   process.env["CLAUDE_OMAKASE_SKILLS_DIR"] = join(root, "skills");
+  process.env["CLAUDE_CONFIG_DIR"] = join(root, "claude"); // no plugins from the developer's machine
   delete process.env["CLAUDE_OMAKASE_CATALOG_URL"];
 
   for (const id of installedSkillDirs) {
     await mkdir(join(root, "skills", id), { recursive: true });
   }
 
-  if (profile) {
+  if (profile !== undefined) {
     const profileDir = join(root, "config", "claude-omakase");
     await mkdir(profileDir, { recursive: true });
     await writeFile(join(profileDir, "profile.json"), JSON.stringify(profile), "utf8");
@@ -539,6 +658,7 @@ async function withIsolatedOmakaseState(
     restoreEnv("XDG_DATA_HOME", originalData);
     restoreEnv("CLAUDE_OMAKASE_SKILLS_DIR", originalSkills);
     restoreEnv("CLAUDE_OMAKASE_CATALOG_URL", originalRemote);
+    restoreEnv("CLAUDE_CONFIG_DIR", originalClaude);
     await rm(root, { recursive: true, force: true });
   });
 }

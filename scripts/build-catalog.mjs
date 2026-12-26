@@ -24,8 +24,7 @@ import {
   mergeSelectedAdapters,
   carryOverEnrichment,
   retainPrevious,
-  dedupeEntries,
-  dropBlockedRepos,
+  cleanEntries,
   repoPathKey,
   stripSeedQueryTerms,
 } from "./catalog-merge.mjs";
@@ -100,11 +99,9 @@ const whenCachePath = join(repoRoot, "scripts", "when-cache.json");
 const whenCache = existsSync(whenCachePath) ? JSON.parse(readFileSync(whenCachePath, "utf8")) : {};
 const withWhen = applyWhenCache(enriched, whenCache);
 const starred = await fillRepoStars(withWhen);
-const deduped = dedupeEntries(starred, new Set((previousEntries ?? []).map((e) => e.id)));
-console.log(`Deduped mirrors/duplicates: ${starred.length} → ${deduped.length}`);
 const blockedRepos = JSON.parse(await readFile(new URL("./blocked-repos.json", import.meta.url), "utf8")).repos;
-const entries = dropBlockedRepos(deduped, blockedRepos);
-console.log(`Dropped blocked repos: ${deduped.length} → ${entries.length}`);
+const entries = cleanEntries(starred, blockedRepos, new Set((previousEntries ?? []).map((e) => e.id)));
+console.log(`Dropped blocked repos, test data and duplicates: ${starred.length} → ${entries.length}`);
 
 let finalEntries = entries;
 if (probe) {

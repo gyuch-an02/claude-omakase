@@ -78,7 +78,7 @@ interface GitHubSearchResponse {
   items?: GitHubCodeSearchItem[];
 }
 
-interface GitHubCodeSearchItem {
+export interface GitHubCodeSearchItem {
   name?: string;
   path?: string;
   html_url?: string;
@@ -171,7 +171,7 @@ export function normalizeGithubSkills(skill: GithubSkillsSkill): Entry | null {
   };
 }
 
-async function skillFromSearchItem(item: GitHubCodeSearchItem): Promise<GithubSkillsSkill | null> {
+export async function skillFromSearchItem(item: GitHubCodeSearchItem): Promise<GithubSkillsSkill | null> {
   const rawUrl = rawSkillMdUrl(item);
   if (!rawUrl) return null;
 
@@ -290,7 +290,7 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function buildHeaders(): Record<string, string> {
+export function buildHeaders(): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: "application/vnd.github+json",
     "User-Agent": "claude-omakase-adapter (+https://github.com/gyuch-an02/claude-omakase)",

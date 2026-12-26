@@ -14,7 +14,7 @@
  *           (see the budget block in _shared.mjs); OMAKASE_TRACE=1 for the local trace.
  */
 
-import { readStdin, trace, traceEnabled, promptDigest, cwdHash, hookVia } from "./_shared.mjs";
+import { readStdin, trace, promptDigest, cwdHash, hookVia } from "./_shared.mjs";
 import { evaluatePromptSubmit } from "./engine.mjs";
 
 function main() {
@@ -30,7 +30,7 @@ function main() {
   const prompt = String(input.prompt || "");
   const sessionId = String(input.session_id || "default");
   const started = performance.now();
-  const decision = evaluatePromptSubmit({ prompt, sessionId, commit: true, explain: traceEnabled() });
+  const decision = evaluatePromptSubmit({ prompt, sessionId, commit: true });
   trace("hook:UserPromptSubmit", {
     session: sessionId,
     cwd: cwdHash(input.cwd),
@@ -57,4 +57,8 @@ function main() {
   process.exit(0);
 }
 
-main();
+try {
+  main();
+} catch {
+  process.exit(0); // a hook must never break the user's session
+}

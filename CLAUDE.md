@@ -97,8 +97,12 @@ unless that env is set — tests rely on it.
 
 **Behavior layer (not code)**
 - `skills/omakase-chef/SKILL.md` is the proactive logic Claude follows
-  ("observe → pick one → serve → install on approval"). `hooks/*.mjs`
+  ("observe → pick one → serve → install on approval"). Claude often acts without
+  loading it, from `SERVER_INSTRUCTIONS` (`src/server.ts`), the tools' `next_step`
+  text and the hook notes, so keep all four in agreement. `hooks/*.mjs`
   (session-start, repetition detector, prompt suggester) nudge the chef.
+  Onboarding repeats at most every 30 days until the picker is answered. Repetition
+  counts commands and documents, never code files or similar chat requests.
 - **Silence is the default.** The suggest hook's gate is `pickSuggestion` in
   `hooks/retrieval.mjs` (quality floor + "prompt names the skill or contains a
   whole synonym phrase") — deliberately stricter than `rank()`, which serves
@@ -117,7 +121,7 @@ unless that env is set — tests rely on it.
 - `.claude-plugin/plugin.json` + `.claude-plugin/marketplace.json` make the repo
   installable via `/plugin marketplace add gyuch-an02/claude-omakase` →
   `/plugin install omakase@omakase` (named `claude-omakase` before 0.10.0; `renames` in marketplace.json migrates users, keep it). The plugin bundles the MCP server
-  (`.mcp.json`, runs `npx -y claude-omakase@latest`), the chef skill
+  (`.mcp.json`, runs `npx -y claude-omakase@<exact package.json version>`), the chef skill
   (`skills/omakase-chef/`, the plugin default path), and the three hooks
   auto-registered via `hooks/hooks.json`.
 - Plugin hooks read `${CLAUDE_PLUGIN_ROOT}/hooks/`, whose `../catalog.json`
@@ -129,7 +133,7 @@ unless that env is set — tests rely on it.
 ## Conventions
 
 - **Catalog entries are never trusted by eye.** Any LLM-generated `Entry`
-  (a `handpicked/*.json`, adapter output, or `propose_new_skill` scaffold) must
+  (a `handpicked/*.json` or adapter output) must
   pass the three gates in [`docs/ai-protocol.md`](docs/ai-protocol.md):
   schema-valid (`src/types.ts`), install-resolvable (HTTP 200 / registry lookup),
   HTTPS-only source. `verified: true` reflects a **human audit**
@@ -143,4 +147,4 @@ unless that env is set — tests rely on it.
 ## Out of scope
 
 GUI catalog browser as a product (the `web/` dir is a dev aid), hand-curated
-catalog entries, multi-model support, auto-updates. See `docs/` for the v0.2 PRD.
+catalog entries, multi-model support, auto-updates.

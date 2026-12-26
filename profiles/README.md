@@ -1,6 +1,6 @@
 # profiles/
 
-Role-based recommendation defaults. When the starter-pack picker opens and the user's saved role matches one of the files here, its entries come first (`src/role-picks.ts`).
+Role-based recommendation defaults. When the starter-pack picker opens, the entries of the user's role come first (`src/role-picks.ts`).
 
 This is a low-effort knob the community can extend without touching code:
 
@@ -9,21 +9,29 @@ This is a low-effort knob the community can extend without touching code:
 
 ```json
 {
-  "role": "data-scientist",
-  "match": ["data", "scientist", "ml", "research"],
-  "recommend": ["jupyter-notebook", "openai-docs"],
+  "role": "researcher",
+  "label": "Research and papers · 연구, 논문",
+  "match": ["researcher", "phd", "연구원"],
+  "recommend": ["k-dense-ai-scientific-agent-skills-skills-paper-lookup-skill-md"],
+  "skip": ["quick-review"],
+  "titles": { "k-dense-ai-scientific-agent-skills-skills-paper-lookup-skill-md": "Find papers · 논문 찾기" },
   "evidence": [
     {
-      "match": ["data", "scientist", "ml"],
-      "source": "https://storage.googleapis.com/kaggle-media/surveys/Kaggle%20State%20of%20Machine%20Learning%20and%20Data%20Science%20Report%202022.pdf",
-      "note": "Kaggle's DS/ML survey is representative of data science and machine learning tooling."
+      "match": ["phd"],
+      "source": "https://github.com/K-Dense-AI/scientific-agent-skills",
+      "note": "paper-lookup searches PubMed, arXiv and other scholarly APIs without credentials."
     }
   ]
 }
 ```
 
-`match` is a list of terms looked up as whole words in `profile.role` and `profile.occupation` (Korean terms may carry a particle). `recommend` is a list of catalog entry ids. Ids missing from the catalog are skipped at runtime, and a test fails when one is missing from the committed snapshot.
-
-`evidence` is optional but encouraged for role defaults. Use it to justify why each match term belongs in the profile. Keep notes short: one source link plus the exact terms it supports is enough.
+- `role` is also a value of `set_profile`'s `role_group`. Claude picks the group itself; `match` is the fallback when it does not.
+- The TUI asks with nine broader groups (`WORK` in `src/role-picks.ts`). Add a new role to one of them; a test fails otherwise.
+- `label`: the group in plain words, English · Korean, for people choosing it in a menu.
+- `match`: English and Korean terms looked up as whole words in `profile.role` and `profile.occupation` (Korean terms may carry a particle). Where terms overlap the longest wins. A role that matches nothing gets `everyday`; `developer` only applies when no narrower role does.
+- `recommend`: two to four catalog entry ids. Install each one first: every file its `SKILL.md` needs must arrive (a link to a plugin's `CONNECTORS.md` may be missing), and it must be useful on its own in Claude Code without a paid account. A test fails when an id is missing from the committed catalog.
+- `skip` (optional): starter-pack ids that make no sense for this role.
+- `titles` (optional): plain picker titles, English · Korean, for ids whose catalog name says little ("docx").
+- `evidence` (optional): one source link plus the terms it supports. Keep notes short.
 
 Add new roles via PR. Each PR adds one file, easy to review.

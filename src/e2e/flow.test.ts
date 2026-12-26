@@ -106,19 +106,11 @@ test("omakase end-to-end flow: scan → gap → install → find → propose", a
     assert.equal(rec.recommendations[0]?.id, "write-a-skill");
   }
 
-  // 5. Complete the pack → no gap left → falls through to verified-defaults,
-  //    and the recommendation never repeats an installed skill.
+  // 5. Complete the pack → no gap left → quiet.
   {
     await installSkill({ id: "write-a-skill", force: false, inputs: {} });
     const rec = await recommend({ limit: 1 });
-    // Pack is complete, so the gap nudge must be gone. With the profile saved in
-    // 4b still present, the mode is profile-search (verified-defaults only when
-    // no profile/context steers it) — either way, never the gap mode again.
-    assert.notEqual(rec.mode, "starter-pack-gap", "complete pack → no more gap nudge");
-    const installedIds = new Set(["grill-me", "quick-review", "understand-anything", "write-a-skill"]);
-    for (const r of rec.recommendations) {
-      assert.ok(!installedIds.has(r.id), "never recommends an already-installed skill");
-    }
+    assert.equal(rec.mode, "quiet", "complete pack → no more nudges");
   }
 
   // 6. User repeats a manual task; chef searches the catalog and finds a match.
@@ -201,6 +193,7 @@ async function isolate(t: Parameters<typeof test>[1]): Promise<Env> {
     data: process.env["XDG_DATA_HOME"],
     skills: process.env["CLAUDE_OMAKASE_SKILLS_DIR"],
     remote: process.env["CLAUDE_OMAKASE_CATALOG_URL"],
+    claude: process.env["CLAUDE_CONFIG_DIR"],
   };
 
   const skillsDir = join(root, "skills");
@@ -208,6 +201,7 @@ async function isolate(t: Parameters<typeof test>[1]): Promise<Env> {
   process.env["XDG_CONFIG_HOME"] = join(root, "config");
   process.env["XDG_DATA_HOME"] = join(root, "data");
   process.env["CLAUDE_OMAKASE_SKILLS_DIR"] = skillsDir;
+  process.env["CLAUDE_CONFIG_DIR"] = join(root, "claude"); // plugins count as installed
   delete process.env["CLAUDE_OMAKASE_CATALOG_URL"];
 
   await mkdir(skillsDir, { recursive: true });
@@ -225,6 +219,7 @@ async function isolate(t: Parameters<typeof test>[1]): Promise<Env> {
     restore("XDG_DATA_HOME", saved.data);
     restore("CLAUDE_OMAKASE_SKILLS_DIR", saved.skills);
     restore("CLAUDE_OMAKASE_CATALOG_URL", saved.remote);
+    restore("CLAUDE_CONFIG_DIR", saved.claude);
     await rm(root, { recursive: true, force: true });
   });
 

@@ -1,0 +1,44 @@
+{
+  "role": "product-manager",
+  "label": "Product planning · 서비스 기획",
+  "match": [
+    "product manager",
+    "product management",
+    "product owner",
+    "product lead",
+    "pm",
+    "head of product",
+    "서비스 기획",
+    "서비스 기획자",
+    "프로덕트 매니저",
+    "프로덕트 오너",
+    "제품 관리자",
+    "제품 기획",
+    "상품 기획"
+  ],
+  "recommend": [
+    "anthropics-knowledge-work-plugins-product-management-skills-write-spec",
+    "anthropics-knowledge-work-plugins-product-management-skills-roadmap-update",
+    "anthropics-knowledge-work-plugins-product-management-skills-synthesize-research",
+    "anthropics-skills-pptx"
+  ],
+  "skip": [
+    "quick-review",
+    "write-a-skill"
+  ],
+  "titles": {
+    "anthropics-knowledge-work-plugins-product-management-skills-write-spec": "Write a product spec · 기획서 쓰기",
+    "anthropics-knowledge-work-plugins-product-management-skills-roadmap-update": "Plan a roadmap · 로드맵 만들기",
+    "anthropics-knowledge-work-plugins-product-management-skills-synthesize-research": "Make sense of user interviews · 사용자 인터뷰 정리"
+  },
+  "evidence": [
+    {
+      "match": [
+        "product manager",
+        "product management"
+      ],
+      "source": "https://github.com/anthropics/knowledge-work-plugins",
+      "note": "Anthropic's product skills write specs, roadmaps and research summaries from what the user pastes in."
+    }
+  ]
+}

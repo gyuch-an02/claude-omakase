@@ -31,8 +31,27 @@ function isExecutableFile(filePath: string): boolean {
   }
 }
 
-/** Check if an executable binary is present in system PATH. */
+// Other names the same program goes by.
+const SAME_PROGRAM: Record<string, string[]> = {
+  python: ["python3", "py"],
+  python3: ["python", "py"],
+  pip: ["pip3"],
+  pip3: ["pip"],
+};
+
+// The macOS and Windows installers do not put LibreOffice on the PATH.
+const SOFFICE_PATHS = [
+  "/Applications/LibreOffice.app/Contents/MacOS/soffice",
+  "C:\\Program Files\\LibreOffice\\program\\soffice.exe",
+];
+
+/** Check if a program (or its equivalent under another name) is present in system PATH. */
 export function isBinaryAvailable(binName: string): boolean {
+  if (binName === "soffice" && SOFFICE_PATHS.some(isExecutableFile)) return true;
+  return [binName, ...(SAME_PROGRAM[binName] ?? [])].some(isOnPath);
+}
+
+function isOnPath(binName: string): boolean {
   if (!binName || typeof binName !== "string") return false;
   if (binName.includes("/") || binName.includes("\\")) {
     return isExecutableFile(binName);
@@ -63,6 +82,7 @@ const COMMON_TOOLS = new Set([
   "python", "python3", "pip", "pip3", "uv", "node", "npm", "npx", "pnpm", "yarn", "bun", "deno",
   "docker", "docker-compose", "git", "gh", "cargo", "rustc", "go", "terraform", "kubectl",
   "playwright", "ffmpeg", "jq", "curl", "wget", "psql", "sqlite3", "aws", "gcloud", "az",
+  "soffice", "pandoc", "pdftoppm", "tesseract",
 ]);
 
 /**
@@ -73,31 +93,39 @@ const COMMON_TOOLS = new Set([
  */
 const AMBIGUOUS_PROSE_TOOLS = new Set(["go", "az", "uv", "gh"]);
 
-/** Actionable setup hints for commonly missing CLI tools. */
-const INSTALL_HINTS: Record<string, string> = {
-  playwright: "npx playwright install",
-  ffmpeg: "brew install ffmpeg (macOS) or sudo apt install ffmpeg (Linux)",
-  jq: "brew install jq (macOS) or sudo apt install jq (Linux)",
-  gh: "brew install gh (macOS) or see https://cli.github.com/",
-  docker: "Install Docker Desktop or Docker Engine (https://docs.docker.com/get-docker/)",
-  "docker-compose": "Install Docker Compose plugin (https://docs.docker.com/compose/install/)",
-  uv: "curl -LsSf https://astral.sh/uv/install.sh | sh (or brew install uv)",
-  pnpm: "npm install -g pnpm (or corepack enable)",
-  yarn: "npm install -g yarn (or corepack enable)",
-  bun: "brew install oven-sh/bun/bun (or see https://bun.sh)",
-  deno: "brew install deno (or see https://deno.com)",
-  terraform: "brew install hashicorp/tap/terraform (or see https://developer.hashicorp.com/terraform)",
-  kubectl: "brew install kubectl (or see https://kubernetes.io/docs/tasks/tools/)",
-  go: "brew install go (or see https://go.dev/dl/)",
-  cargo: "Install Rust toolchain via https://rustup.rs/",
-  rustc: "Install Rust toolchain via https://rustup.rs/",
-  psql: "brew install libpq (macOS) or sudo apt install postgresql-client (Linux)",
-  sqlite3: "brew install sqlite (macOS) or sudo apt install sqlite3 (Linux)",
-  aws: "brew install awscli (or see https://aws.amazon.com/cli/)",
-  gcloud: "Install Google Cloud CLI (https://cloud.google.com/sdk/docs/install)",
-  az: "brew install azure-cli (or see https://learn.microsoft.com/cli/azure/install-azure-cli)",
-  python3: "Install Python 3 from https://www.python.org/downloads/ (or brew install python)",
-  node: "Install Node.js 20+ from https://nodejs.org/",
+/** How to get a commonly missing tool: Homebrew name, winget id, apt package, web page. */
+const PACKAGES: Record<string, { brew?: string; winget?: string; apt?: string; url: string }> = {
+  python3: { brew: "python", winget: "Python.Python.3.13", apt: "python3 python3-pip", url: "https://www.python.org/downloads/" },
+  node: { brew: "node", winget: "OpenJS.NodeJS.LTS", url: "https://nodejs.org/" },
+  git: { brew: "git", winget: "Git.Git", apt: "git", url: "https://git-scm.com/downloads" },
+  soffice: { brew: "--cask libreoffice", winget: "TheDocumentFoundation.LibreOffice", apt: "libreoffice", url: "https://www.libreoffice.org/download/" },
+  pandoc: { brew: "pandoc", winget: "JohnMacFarlane.Pandoc", apt: "pandoc", url: "https://pandoc.org/installing.html" },
+  pdftoppm: { brew: "poppler", winget: "oschwartz10612.Poppler", apt: "poppler-utils", url: "https://poppler.freedesktop.org/" },
+  tesseract: { brew: "tesseract", winget: "UB-Mannheim.TesseractOCR", apt: "tesseract-ocr", url: "https://tesseract-ocr.github.io/" },
+  ffmpeg: { brew: "ffmpeg", winget: "Gyan.FFmpeg", apt: "ffmpeg", url: "https://ffmpeg.org/download.html" },
+  jq: { brew: "jq", winget: "jqlang.jq", apt: "jq", url: "https://jqlang.org/download/" },
+  gh: { brew: "gh", winget: "GitHub.cli", url: "https://cli.github.com/" },
+  docker: { brew: "--cask docker", winget: "Docker.DockerDesktop", url: "https://docs.docker.com/get-docker/" },
+  "docker-compose": { url: "https://docs.docker.com/compose/install/" },
+  uv: { brew: "uv", winget: "astral-sh.uv", url: "https://docs.astral.sh/uv/getting-started/installation/" },
+  bun: { brew: "oven-sh/bun/bun", winget: "Oven-sh.Bun", url: "https://bun.sh" },
+  deno: { brew: "deno", winget: "DenoLand.Deno", url: "https://deno.com" },
+  terraform: { brew: "hashicorp/tap/terraform", winget: "Hashicorp.Terraform", url: "https://developer.hashicorp.com/terraform/install" },
+  kubectl: { brew: "kubectl", winget: "Kubernetes.kubectl", url: "https://kubernetes.io/docs/tasks/tools/" },
+  go: { brew: "go", winget: "GoLang.Go", url: "https://go.dev/dl/" },
+  cargo: { winget: "Rustlang.Rustup", url: "https://rustup.rs/" },
+  psql: { brew: "libpq", apt: "postgresql-client", url: "https://www.postgresql.org/download/" },
+  sqlite3: { brew: "sqlite", winget: "SQLite.SQLite", apt: "sqlite3", url: "https://www.sqlite.org/download.html" },
+  aws: { brew: "awscli", winget: "Amazon.AWSCLI", url: "https://aws.amazon.com/cli/" },
+  gcloud: { brew: "--cask google-cloud-sdk", winget: "Google.CloudSDK", url: "https://cloud.google.com/sdk/docs/install" },
+  az: { brew: "azure-cli", winget: "Microsoft.AzureCLI", url: "https://learn.microsoft.com/cli/azure/install-azure-cli" },
+};
+// Tools that come with another one, and tools that install through npm on every system.
+const COMES_WITH: Record<string, string> = { python: "python3", pip: "python3", pip3: "python3", npm: "node", npx: "node", rustc: "cargo" };
+const NPM_HINTS: Record<string, string> = {
+  playwright: "npm install -g playwright && npx playwright install",
+  pnpm: "npm install -g pnpm",
+  yarn: "npm install -g yarn",
 };
 
 const PLACEHOLDER_ENV_RE =
@@ -106,11 +134,23 @@ const PLACEHOLDER_ENV_RE =
 const OPTIONAL_LINE_RE = /\b(?:optional|optionally|if\s+needed|only\s+if)\b/i;
 
 /** Return a human-actionable install/setup hint for a normalized requirement. */
-export function getInstallHint(type: "bin" | "env" | "unknown", name: string): string | undefined {
+export function getInstallHint(
+  type: "bin" | "env" | "unknown",
+  name: string,
+  platform: string = process.platform
+): string | undefined {
   if (type === "bin") {
-    return INSTALL_HINTS[name.toLowerCase()];
+    const tool = name.toLowerCase();
+    if (NPM_HINTS[tool]) return NPM_HINTS[tool];
+    const pkg = PACKAGES[COMES_WITH[tool] ?? tool];
+    if (!pkg) return undefined;
+    if (platform === "darwin" && pkg.brew) return `brew install ${pkg.brew} (or download it from ${pkg.url})`;
+    if (platform === "win32" && pkg.winget) return `winget install ${pkg.winget} (or download it from ${pkg.url})`;
+    if (platform === "linux" && pkg.apt) return `sudo apt install ${pkg.apt} (Debian/Ubuntu; other systems: ${pkg.url})`;
+    return `Install it from ${pkg.url}`;
   }
   if (type === "env") {
+    if (platform === "win32") return `setx ${name} "<value>" (then restart Claude), or put it in the project's .env`;
     return `export ${name}="<value>" (in your shell profile or project .env)`;
   }
   return undefined;
@@ -148,7 +188,7 @@ export function checkRequirement(raw: string): RequirementCheck {
       type: "bin",
       name: norm.name,
       satisfied: ok,
-      message: ok ? undefined : `Binary "${norm.name}" not found in PATH`,
+      message: ok ? undefined : `${norm.name === "soffice" ? "LibreOffice" : `The program "${norm.name}"`} is not installed (or not on your PATH)`,
       ...(installHint ? { installHint } : {}),
     };
   }
@@ -246,7 +286,10 @@ function addNormalized(reqs: Set<string>, raw: string, forcedPrefix?: "bin" | "e
  * Extract requirements from:
  * 1. entry.requirements
  * 2. SKILL.md frontmatter (`requirements: [...]`, `requirements:\n  - ...`, or nested `requires: { bins, env }`)
- * 3. SKILL.md markdown section (`## Prerequisites` / `## Requirements`)
+ * 3. SKILL.md markdown section (`## Prerequisites` / `## Requirements` / `## Dependencies`)
+ *
+ * npm and pip packages are listed ("lxml (pip)") but not checked: whether one is
+ * importable depends on the project.
  */
 export function extractRequirements(entry?: Partial<Entry> | null, skillMdContent?: string): string[] {
   const reqs = new Set<string>();
@@ -280,14 +323,31 @@ export function extractRequirements(entry?: Partial<Entry> | null, skillMdConten
   // 2. Check markdown section (## Prerequisites, ## Requirements)
   // End at the next "## " heading or the true end of input — with the m flag a bare $ matched the
   // first line end, so the section was always just its heading (the test never ran: see package.json).
-  const sectionMatch = skillMdContent.match(/^##\s+(?:Prerequisites|Requirements)\b[\s\S]*?(?=\n##\s|$(?![\s\S]))/im);
+  // The heading must be about the skill's needs: "## Requirements for every output" is not.
+  const sectionMatch = skillMdContent.match(
+    /^##\s+(?:(?:required|runtime|system)\s+)?(?:prerequisites?|requirements|dependencies|사전\s*준비|필수\s*조건|준비물|前置条件|依赖)[ \t]*(?:[:(][^\n]*)?\r?\n[\s\S]*?(?=\n##\s|$(?![\s\S]))/im
+  );
   if (sectionMatch) {
     const lines = sectionMatch[0].split(/\r?\n/);
-    for (const line of lines) {
-      const itemMatch = line.match(/^\s*[-*]\s+(.*)/);
-      if (!itemMatch?.[1]) continue;
-      const text = itemMatch[1].trim();
+    let inFence = false;
+    const items: { text: string; bullet: boolean }[] = [];
+    for (const line of lines.slice(1)) {
+      if (/^\s*(?:```|~~~)/.test(line)) inFence = !inFence;
+      else if (!inFence && line.trim()) {
+        const bullet = line.match(/^\s*[-*]\s+(.*)/)?.[1];
+        // One paragraph can list several needs: "`docx` (npm) · `pandoc` · LibreOffice".
+        for (const text of (bullet ?? line).split(" · ")) items.push({ text: text.trim(), bullet: bullet !== undefined });
+      }
+    }
+    for (const { text, bullet } of items) {
+      const packages = text.match(/^(.*?)\((npm|pip)\b/);
+      if (packages) {
+        for (const m of packages[1]!.matchAll(/`([@\w./-]+)`/g)) reqs.add(`${m[1]} (${packages[2]})`);
+        reqs.add(packages[2] === "npm" ? "bin:node" : "bin:python3");
+        continue;
+      }
       if (OPTIONAL_LINE_RE.test(text)) continue;
+      if (/\bLibreOffice\b/.test(text)) reqs.add("bin:soffice");
 
       // Strip URLs before scanning prose so `https://.../go/...` doesn't false-match
       const textWithoutUrls = text.replace(/https?:\/\/\S+/g, " ");
@@ -304,7 +364,8 @@ export function extractRequirements(entry?: Partial<Entry> | null, skillMdConten
 
       // 2b. Scan plain text for unambiguous tools; for ambiguous words ("go", "az", "uv", "gh"),
       // require explicit tool/version context (e.g. "Go 1.22", "Golang", "gh CLI", "install go").
-      for (const tool of COMMON_TOOLS) {
+      // Free text outside a list is too loose for this: only its backticked names count.
+      for (const tool of bullet ? COMMON_TOOLS : []) {
         if (AMBIGUOUS_PROSE_TOOLS.has(tool)) {
           const explicitRe =
             tool === "go"
@@ -322,7 +383,9 @@ export function extractRequirements(entry?: Partial<Entry> | null, skillMdConten
       }
 
       // 2c. Look for env vars (e.g. `OPENAI_API_KEY`, `GITHUB_TOKEN`), ignoring placeholders
-      const envMatches = textWithoutUrls.match(/\b[A-Z][A-Z0-9_]{3,}_(?:KEY|TOKEN|SECRET|URL|PATH|ID)\b/g);
+      const envMatches = textWithoutUrls.match(
+        bullet ? /\b[A-Z][A-Z0-9_]{3,}_(?:KEY|TOKEN|SECRET|URL|PATH|ID)\b/g : /\b[A-Z][A-Z0-9_]{3,}_(?:KEY|TOKEN|SECRET)\b/g
+      );
       if (envMatches) {
         for (const env of envMatches) {
           if (!PLACEHOLDER_ENV_RE.test(env)) {

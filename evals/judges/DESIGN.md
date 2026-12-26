@@ -497,7 +497,7 @@ node --import tsx evals/judges/compare-plans.mjs --e5 <deps>/vecs-design.json --
 
 분기 이름은 다음과 같다.
 
-1. SessionStart: `not-fresh-source`(resume 등), `cooldown`, `prune`(안 쓰는 스킬 정리 제안), `pack-complete`, `budget`, `onboarding`(시작 묶음 안내)
+1. SessionStart: `not-fresh-source`(resume 등), `cooldown`, `prune`(안 쓰는 스킬 정리 제안), `onboarding-answered`, `budget`, `onboarding`(시작 묶음 안내)
 2. UserPromptSubmit: `too-short`, `command`(`/`나 `!`로 시작), `budget`, `no-catalog`, `below-gate`(문턱을 넘는 스킬이 없음), `skipped`(문턱은 넘었지만 이미 설치했거나 거절했거나 30일 안에 보였음), `suggest`
 3. PostToolUse: `usage-tracked`, `usage-ignored`(Skill, Read 사용 기록), `other-tool`, `no-signature`(가려낸 명령이 없음), `below-threshold`, `already-nudged`, `no-catalog`, `budget`, `nudge`
 

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -10,6 +10,7 @@ import {
   checkRequirement,
   checkRequirements,
   extractRequirements,
+  getInstallHint,
 } from "./prerequisites.js";
 
 test("isBinaryAvailable finds existing node binary, rejects nonexistent and directories", () => {
@@ -48,7 +49,7 @@ test("checkRequirement evaluates a single requirement and surfaces install hints
 
   const missingEnv = checkRequirement("env:OMAKASE_MISSING_TOKEN_XYZ");
   assert.equal(missingEnv.satisfied, false);
-  assert.match(missingEnv.installHint ?? "", /export OMAKASE_MISSING_TOKEN_XYZ/);
+  assert.match(missingEnv.installHint ?? "", /OMAKASE_MISSING_TOKEN_XYZ/);
 });
 
 test("checkRequirements deduplicates normalized requirements and separates bins vs env", () => {
@@ -106,4 +107,43 @@ test("extractRequirements does not treat plain English 'Go to' as the Go compile
 `;
   const reqs = extractRequirements(null, skillMd);
   assert.equal(reqs.includes("bin:go"), false);
+});
+
+test("extractRequirements reads a Dependencies paragraph and lists packages without checking them", () => {
+  // Shape of anthropics/skills pptx and docx.
+  const md = `# PPTX
+
+## Dependencies
+
+\`pptxgenjs\` (npm, preinstalled — install only if \`require('pptxgenjs')\` fails) · \`python-pptx\`, \`lxml\` (pip — thumbnail) · LibreOffice (\`soffice\`) · \`pdftoppm\` (Poppler)
+`;
+  assert.deepEqual(extractRequirements(null, md).sort(), [
+    "bin:node", "bin:pdftoppm", "bin:python3", "bin:soffice", "lxml (pip)", "pptxgenjs (npm)", "python-pptx (pip)",
+  ]);
+  assert.equal(checkRequirement("lxml (pip)").satisfied, true, "can't be checked, so never reported missing");
+});
+
+test("extractRequirements ignores output rules and code samples", () => {
+  const output = "## Requirements for every output\n- Write a formula, not the Python-computed total.\n";
+  assert.deepEqual(extractRequirements(null, output), []);
+  const fenced = "## Dependencies\nNone.\n```bash\n- docker\n```\n";
+  assert.deepEqual(extractRequirements(null, fenced), []);
+});
+
+test("python is satisfied by python3, and hints fit the operating system", () => {
+  const dir = mkdtempSync(join(tmpdir(), "omakase-path-"));
+  const savedPath = process.env["PATH"];
+  try {
+    writeFileSync(join(dir, process.platform === "win32" ? "python3.exe" : "python3"), "", { mode: 0o755 });
+    process.env["PATH"] = dir;
+    assert.equal(checkRequirement("bin:python").satisfied, true);
+    assert.equal(checkRequirement("bin:git").satisfied, false);
+  } finally {
+    process.env["PATH"] = savedPath;
+    rmSync(dir, { recursive: true, force: true });
+  }
+  assert.match(getInstallHint("bin", "ffmpeg", "darwin") ?? "", /^brew install/);
+  assert.match(getInstallHint("bin", "ffmpeg", "win32") ?? "", /^winget install/);
+  assert.match(getInstallHint("bin", "ffmpeg", "linux") ?? "", /^sudo apt install/);
+  assert.match(getInstallHint("env", "X_KEY", "win32") ?? "", /^setx X_KEY/);
 });

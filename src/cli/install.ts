@@ -1,15 +1,21 @@
 #!/usr/bin/env node
-import { copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, utimesSync } from "node:fs";
 import { join } from "node:path";
-import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { claudeConfigDir } from "../paths.js";
+import { claudeConfigDir, omakaseCacheDir } from "../paths.js";
 
-const yellow = (s: string) => `\x1b[0;33m${s}\x1b[0m`;
+const useColor = process.stdout.isTTY && !process.env["NO_COLOR"];
+const color = (code: number) => (s: string) => (useColor ? `\x1b[0;${code}m${s}\x1b[0m` : s);
+const red = color(31);
+const green = color(32);
+const yellow = color(33);
+const cyan = color(36);
 
-const cyan  = (s: string) => `\x1b[0;36m${s}\x1b[0m`;
-const green = (s: string) => `\x1b[0;32m${s}\x1b[0m`;
-const red   = (s: string) => `\x1b[0;31m${s}\x1b[0m`;
+const USAGE = `Usage: npx -y -p claude-omakase@latest claude-omakase-install
+
+Copies the omakase-chef skill and its hooks into your Claude folder
+(${claudeConfigDir()}), then prints how to connect them.
+Your Claude settings are never edited. It takes no options.`;
 
 function requireNode(): void {
   const [majorStr, minorStr] = process.versions.node.split(".");
@@ -26,7 +32,7 @@ function installChefSkill(): void {
   const targetDir = join(claudeConfigDir(), "skills", "omakase-chef");
   mkdirSync(targetDir, { recursive: true });
   copyFileSync(skillSrc, join(targetDir, "SKILL.md"));
-  console.log(green(`Installed omakase-chef skill at ${targetDir}/SKILL.md`));
+  console.log(green(`Installed omakase-chef skill at ${join(targetDir, "SKILL.md")}`));
 }
 
 // Proactive hooks that make discovery deterministic. We copy them to a stable
@@ -58,7 +64,7 @@ function installHooks(): void {
   for (const h of HOOK_FILES) {
     copyFileSync(join(srcDir, h), join(targetDir, h));
   }
-  console.log(green(`Installed proactive hooks at ${targetDir}/`));
+  console.log(green(`Installed proactive hooks at ${targetDir}`));
 }
 
 // Seed the catalog the hooks read. Installed hooks live at
@@ -66,21 +72,39 @@ function installHooks(): void {
 // (../catalog.json) does not exist — they rely on the XDG cache copy, which the
 // MCP server only writes after a remote/live fetch. Seed it from the bundled
 // catalog so the suggest/repetition hooks work before the server's first run.
+// Never replace a newer copy the server already fetched, and date ours as expired
+// so the server still fetches the published catalog on its next start.
 function seedCatalogCache(): void {
   const bundled = fileURLToPath(new URL("../../catalog.json", import.meta.url));
   if (!existsSync(bundled)) {
     console.log(yellow("no bundled catalog.json found — hooks stay quiet until the MCP server caches a catalog."));
     return;
   }
-  const base = process.env["XDG_CACHE_HOME"] ?? join(homedir(), ".cache");
-  const cacheDir = join(base, "claude-omakase");
-  mkdirSync(cacheDir, { recursive: true });
-  copyFileSync(bundled, join(cacheDir, "catalog.json"));
-  console.log(green(`Seeded catalog cache at ${join(cacheDir, "catalog.json")}`));
+  const cached = join(omakaseCacheDir(), "catalog.json");
+  if (generatedAt(cached) >= generatedAt(bundled)) {
+    console.log(green(`Kept the newer skill catalog at ${cached}`));
+    return;
+  }
+  mkdirSync(omakaseCacheDir(), { recursive: true });
+  copyFileSync(bundled, cached);
+  utimesSync(cached, 0, 0);
+  console.log(green(`Copied the skill catalog to ${cached}`));
+}
+
+function generatedAt(path: string): string {
+  try {
+    return String((JSON.parse(readFileSync(path, "utf8")) as { generated_at?: string }).generated_at ?? "");
+  } catch {
+    return "";
+  }
 }
 
 function printRegistrationSnippet(): void {
-  console.log(`Add the following to your MCP host config and restart the host:
+  console.log(`Connect it to Claude Code (for all your projects):
+
+  claude mcp add --scope user omakase -- npx -y claude-omakase@latest
+
+Using Claude Desktop or another app? Add this to its MCP config file, then restart it:
 
   {
     "mcpServers": {
@@ -100,10 +124,9 @@ function printHooksSnippet(): void {
   // shell quotes too, so the shell that runs the hook handles spaces.
   const command = (file: string) => JSON.stringify(`node "${join(dir, file)}"`);
 
-  console.log(`Optional — make the chef proactive. Add this "hooks" block to your Claude Code
-settings.json (SessionStart greets new users with the starter pack; the other
-two nudge on repetition and matching prompts). Omakase never edits this file
-for you:
+  console.log(`Optional: let the chef speak up when a skill would help. Add this "hooks" block to
+${join(claudeConfigDir(), "settings.json")}
+Skip it if you installed the omakase plugin, which already includes the hooks.
 
   "hooks": {
     "SessionStart": [
@@ -119,6 +142,15 @@ for you:
 }
 
 function main(): void {
+  const args = process.argv.slice(2);
+  if (args.length > 0) {
+    const help = args.includes("--help") || args.includes("-h");
+    if (help) console.log(USAGE);
+    else console.error(`Unknown option ${JSON.stringify(args[0])}. Nothing was installed.\n\n${USAGE}`);
+    process.exitCode = help ? 0 : 1;
+    return;
+  }
+
   console.log(cyan("Claude Omakase installer"));
   console.log();
 
@@ -136,8 +168,15 @@ function main(): void {
   printHooksSnippet();
   console.log();
   console.log(cyan("Uninstall:"));
-  console.log(`  rm -rf "$HOME/.claude/skills/omakase-chef" "$HOME/.claude/hooks/omakase"`);
-  console.log(`  remove the "omakase" entry (and any omakase hooks) from your config.`);
+  console.log(`  Delete ${join(claudeConfigDir(), "skills", "omakase-chef")}`);
+  console.log(`  Delete ${hooksTargetDir()}`);
+  console.log(`  Run: claude mcp remove --scope user omakase`);
+  console.log(`  Remove the omakase hooks from settings.json if you added them.`);
 }
 
-main();
+try {
+  main();
+} catch (e) {
+  console.error(red(`Could not finish installing: ${(e as Error).message}`));
+  process.exitCode = 1;
+}

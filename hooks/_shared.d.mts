@@ -28,9 +28,18 @@ export function loadHookCatalogIndex(): {
   }>;
 };
 export function loadJson<T>(file: string, fallback: T): T;
-export function writeStateAtomic(file: string, state: unknown): void;
+export function loadMap(file: string): Record<string, unknown>;
+export function writeStateAtomic(file: string, state: unknown): boolean;
 export function cleanText(s: unknown): string;
 export function declinedIds(): Set<string>;
+export function isSnoozed(id: string, now?: number): boolean;
+export function isDeclined(
+  entry: { id: string; name?: string },
+  declined: Set<string>,
+  entries: Array<{ id: string; name?: string }>
+): boolean;
+export function onboardingAnswered(): boolean;
+export function loadProfile(): { quiet?: unknown; role?: unknown; occupation?: unknown };
 export function installedSkillNames(): Set<string>;
 export function isInstalled(
   entry: { id: string; name?: string },
@@ -49,7 +58,7 @@ export function nudgeBlocked(
   now?: number
 ): "off" | "day" | "session" | "kind" | null;
 export function nudgeAllowed(sessionId: string, kind: NudgeKind, now?: number): boolean;
-export function recordNudge(sessionId: string, kind: NudgeKind, now?: number): void;
+export function recordNudge(sessionId: string, kind: NudgeKind, now?: number): boolean;
 export function usageFile(): string;
 export function pruneFile(): string;
 export function loadSkillUsage(): Record<string, number>;

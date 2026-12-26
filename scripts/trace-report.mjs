@@ -216,7 +216,7 @@ function main() {
     for (const f of ["trace.1.jsonl", "trace.jsonl"]) if (existsSync(join(dir, f))) files.push(join(dir, f));
   }
   if (files.length === 0) {
-    console.error("no trace found — run Claude Code with OMAKASE_TRACE=1 first (see README, 'Measuring it')");
+    console.error("no trace found — run Claude Code with OMAKASE_TRACE=1 first (see docs/hooks.md)");
     process.exit(1);
   }
   let records = parseTrace(files.map((f) => readFileSync(f, "utf8")).join("\n"));

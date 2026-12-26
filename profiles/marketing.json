@@ -1,0 +1,56 @@
+{
+  "role": "marketing",
+  "label": "Marketing and content · 마케팅, 콘텐츠",
+  "match": [
+    "marketer",
+    "marketing",
+    "marketing manager",
+    "content creator",
+    "creator",
+    "youtuber",
+    "influencer",
+    "blogger",
+    "copywriter",
+    "seo",
+    "social media",
+    "social media manager",
+    "brand manager",
+    "advertising",
+    "podcaster",
+    "streamer",
+    "마케터",
+    "마케팅",
+    "유튜버",
+    "크리에이터",
+    "인플루언서",
+    "블로거",
+    "광고",
+    "카피라이터",
+    "콘텐츠"
+  ],
+  "recommend": [
+    "coreyhaines31-marketingskills-social",
+    "coreyhaines31-marketingskills-copywriting",
+    "coreyhaines31-marketingskills-skills-content-strategy-skill-md"
+  ],
+  "skip": [
+    "quick-review"
+  ],
+  "titles": {
+    "coreyhaines31-marketingskills-social": "Social media posts · SNS 글과 영상 대본",
+    "coreyhaines31-marketingskills-copywriting": "Web page copy · 홍보 문구",
+    "coreyhaines31-marketingskills-skills-content-strategy-skill-md": "Content plan · 콘텐츠 계획"
+  },
+  "evidence": [
+    {
+      "match": [
+        "marketer",
+        "marketing",
+        "copywriter",
+        "social media"
+      ],
+      "source": "https://github.com/coreyhaines31/marketingskills",
+      "note": "The collection covers page copy, social posts and content planning for marketers and creators."
+    }
+  ]
+}
