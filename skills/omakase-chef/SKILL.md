@@ -57,6 +57,12 @@ The user has done the same type of work by hand three or more times in this sess
 Call omakase.find_skill with the core keywords of the task — in English AND in the
 user's language (e.g. "논문 그림 scientific figure publication"), not the user's
 whole sentence: its particles and endings match unrelated skills.
+Send alt_queries with it: 3 short queries that say the same request in different
+words (synonyms, the broader job, the tool or file format an expert would name).
+Skills are often described in other words than the user's. They are a fallback:
+ignored when your keywords already match the catalog well, searched and merged only
+when they match poorly — so the keywords still have to be your best. A wider search
+does not lower the bar — if none fits, none fits.
 Pick the single best match (prefer verified: true).
 Tap the shoulder — once, briefly — then call omakase.offer_skill with that id:
 

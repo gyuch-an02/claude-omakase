@@ -118,6 +118,28 @@ test("query log: on — one find_skill line with query, ranked top ids and score
   if (process.platform !== "win32") assert.equal(statSync(queryLogPath()).mode & 0o777, 0o600);
 });
 
+test("query log: alt_queries are logged when sent (cleaned) with whether they were used, absent otherwise", async (t) => {
+  await isolate(t, true);
+  await findSkill(findSkillInput.parse({ task_description: "pdf tables", alt_queries: [" spreadsheet extract ", "", "pdf tables"] }));
+  await findSkill(findSkillInput.parse({ task_description: "zzzz qqqq", alt_queries: ["pdf tables"] }));
+  await findSkill(findSkillInput.parse({ task_description: "pdf tables" }));
+  await findSkill(findSkillInput.parse({ task_description: "pdf tables", alt_queries: [] }));
+  const [strong, weak, without, empty] = lines();
+  // Logged as sent even when the main query matched well and they were not searched.
+  assert.deepEqual(strong!["alt_queries"], ["spreadsheet extract"]);
+  assert.equal(strong!["alt_used"], false);
+  assert.deepEqual(strong!["top"], without!["top"]);
+  assert.deepEqual(weak!["alt_queries"], ["pdf tables"]);
+  assert.equal(weak!["alt_used"], true);
+  // The fallback's merged score is a rank share, not the single-query score.
+  assert.deepEqual((weak!["top"] as { id: string }[]).map((r) => r.id), ["pdf-tables"]);
+  for (const line of [without!, empty!]) {
+    assert.ok(!("alt_queries" in line));
+    assert.ok(!("alt_used" in line));
+  }
+  assert.deepEqual(without!["top"], empty!["top"]);
+});
+
 test("query log: install_skill success and failure share the file, tagged by type and via", async (t) => {
   await isolate(t, true);
   setQueryLogSession("sess-2");

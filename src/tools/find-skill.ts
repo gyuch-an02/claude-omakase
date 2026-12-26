@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { load } from "../catalog/cache.js";
-import { search, type SearchResult } from "../catalog/search.js";
+import { alternativesUsed, cleanAltQueries, searchMany, type SearchResult } from "../catalog/search.js";
 import { getNgramIndex } from "../catalog/ngram.js";
 import { compactLine } from "../catalog/render.js";
 import * as blocklist from "../blocklist.js";
@@ -24,6 +24,22 @@ export const findSkillInput = z.object({
   // (top 3: 29), and a one-line candidate costs ~35 tokens, so 15 candidates cost
   // less than the old 8 (evals/judges/DESIGN.md §4, §8).
   limit: z.number().int().min(1).max(20).default(DEFAULT_LIMIT),
+  // Optional, and without it the search is exactly what it was. The alternatives are a FALLBACK:
+  // they are searched (each like task_description, lists merged by rank — searchMany) only when
+  // task_description alone matches the catalog poorly (isWeakQuery). Merging them on every call
+  // put a good skill in the top 15 more often when the main query was the user's sentence, but a
+  // reader then also recommended more on requests that want no skill
+  // (evals/results/v2/c2-confirm/REPORT.md); the conditional form is measured in
+  // evals/results/v2/c2-conditional/REPORT.md. The guidance asks for three; up to five are used
+  // and the rest ignored, so a longer list never fails the call.
+  alt_queries: z
+    .array(z.string())
+    .optional()
+    .describe(
+      "3 short keyword queries (2-6 keywords each) for the SAME request in different words than task_description: " +
+        "one with synonyms, one naming the broader job, one naming the tools, libraries or file formats an expert would use. " +
+        "A fallback: searched and merged by rank only when task_description alone matches the catalog poorly. At most 5 are used."
+    ),
 });
 
 // Query guidance: on the false-positive contrast set (evals/judges/contrast-cases.mjs, DESIGN §11) the same
@@ -39,12 +55,14 @@ When to call:
 
 Returns up to 15 candidates as one line each: "id|description" ("id|✓ description" when verified). The order is only a HINT — you are the judge: READ every description and pick the one that genuinely fits the user's intent, which is often NOT the first line. Query with KEYWORDS, not the user's sentence: the nouns and key verb of the goal, in English AND in the user's language (Korean: "논문 그림 scientific figure publication", not "논문에 들어갈 그림을 그리고 싶어요"). Sentence glue (particles, verb endings, "I want to") matches unrelated skills that share a fragment; bilingual keywords find the right skill more often and keep unrelated ones out. Match the user's actual goal, not surface keywords; an entry whose description is off-topic is the wrong pick even when it is listed first.
 
+Skills are often described in other words than the user's, so ALSO send alt_queries: 3 short keyword queries that say the same request with different words — one with synonyms, one naming the broader job it belongs to, one naming the tools, libraries or file formats an expert would reach for. For "영상에 자막을 달고 싶어": task_description "영상 자막 video subtitle", alt_queries ["caption transcription 받아쓰기", "video editing media processing", "whisper ffmpeg srt"]. They are a fallback, not extra searches: when task_description already matches the catalog well they are ignored, and only when it matches poorly is every query searched and the rankings merged. So task_description must still be your best keywords. The fallback widens the search, not the bar: a candidate that does not fit is still the wrong pick.
+
 This is an omakase product: do NOT show the user the list. Choose the SINGLE best match (prefer a ✓ verified one on a genuine tie), serve it with one sentence of WHY, and ask "install it?" — wait for explicit approval before calling install_skill. If none of the candidates actually fit, say so and offer propose_new_skill rather than forcing a weak match.`;
 
-const NEXT_STEP_FOUND =
+export const NEXT_STEP_FOUND =
   `Pick the SINGLE best candidate (✓ = verified; prefer it on a tie), serve it with one sentence of WHY, no menu. ` +
   `Ask "install it?" and wait for explicit approval before calling install_skill with its id.`;
-const NEXT_STEP_NONE =
+export const NEXT_STEP_NONE =
   `No catalog match. If this task recurs for the user, offer once to draft a new skill via propose_new_skill. Otherwise move on.`;
 
 /** Load the catalog and build its search index ahead of the first call (server start). */
@@ -59,21 +77,26 @@ export async function warmSearchIndex(): Promise<void> {
 /** Structured candidates (used by the interactive installer UI); handle() is the compact view of the same list. */
 export async function findCandidates(
   args: z.infer<typeof findSkillInput>
-): Promise<{ results: SearchResult[]; total: number; generatedAt: string }> {
+): Promise<{ results: SearchResult[]; total: number; generatedAt: string; altUsed: boolean }> {
   const catalog = await load();
   // Exclude skills the user permanently declined ("never recommend"). The block
   // list is applied inside search(), so the shared index is not rebuilt per call.
   const blocked = blocklist.load();
   const exclude = blocked.size > 0 ? (e: Entry) => blocked.has(e.id) : undefined;
-  const results = search(catalog.entries, args.task_description, args.limit, exclude ? { exclude } : {});
-  return { results, total: catalog.entries.length, generatedAt: catalog.generated_at };
+  // No alt_queries, none usable, or a main query that matches well → the plain single-query search.
+  const opts = exclude ? { exclude } : {};
+  const results = searchMany(catalog.entries, args.task_description, args.alt_queries, args.limit, opts);
+  const altUsed = alternativesUsed(catalog.entries, args.task_description, args.alt_queries, opts).length > 0;
+  return { results, total: catalog.entries.length, generatedAt: catalog.generated_at, altUsed };
 }
 
 export async function handle(args: z.infer<typeof findSkillInput>) {
   const started = performance.now();
-  const { results, total, generatedAt } = await findCandidates(args);
-  traceFindSkill(args.task_description, results, Math.round(performance.now() - started));
-  logQueryEvent({ type: "find_skill", query: args.task_description, limit: args.limit, results });
+  const { results, total, generatedAt, altUsed } = await findCandidates(args);
+  // Logged as sent, with whether the fallback ran: how often it does in real use is not known yet.
+  const alts = cleanAltQueries(args.task_description, args.alt_queries);
+  traceFindSkill(args.task_description, results, Math.round(performance.now() - started), alts, altUsed);
+  logQueryEvent({ type: "find_skill", query: args.task_description, ...(alts.length > 0 ? { alt_queries: alts, alt_used: altUsed } : {}), limit: args.limit, results });
   return {
     matches: results.map((r) => compactLine(r.entry)),
     total_in_catalog: total,

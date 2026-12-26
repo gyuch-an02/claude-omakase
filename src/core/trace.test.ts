@@ -67,6 +67,23 @@ test("find_skill: keeps the query and the top 5 ids with scores", (t) => {
   assert.match(String(rec!["cwd"]), /^[0-9a-f]{10}$/);
 });
 
+test("find_skill: alternative queries are kept when sent with whether they were used, absent otherwise", (t) => {
+  const dir = withTraceDir(t);
+  traceFindSkill("영상 자막", [hit("a", 1)], 2, ["caption transcription", "whisper srt"], true);
+  traceFindSkill("영상 자막", [hit("a", 1)], 2, ["caption transcription"]);
+  traceFindSkill("영상 자막", [hit("a", 1)], 2);
+  traceFindSkill("영상 자막", [hit("a", 1)], 2, [], true);
+  const [used, unused, without, empty] = read(dir);
+  assert.deepEqual(used!["alt"], ["caption transcription", "whisper srt"]);
+  assert.equal(used!["alt_used"], true);
+  assert.deepEqual(unused!["alt"], ["caption transcription"]);
+  assert.equal(unused!["alt_used"], false);
+  for (const line of [without!, empty!]) {
+    assert.ok(!("alt" in line));
+    assert.ok(!("alt_used" in line));
+  }
+});
+
 test("install / offer / recommend: summaries carry ids and modes, not free text", (t) => {
   const dir = withTraceDir(t);
   traceToolCall("install_skill", { id: "pdf" }, { result: { ok: true, files: 3, missing_requirements: ["x"] } }, 40);

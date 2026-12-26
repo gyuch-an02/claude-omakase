@@ -39,6 +39,18 @@ jobs:
           fi
           npm ci --prefix web
           npm --prefix web run build
+      # A release PR (it bumps package.json's version) must ship a fresh
+      # catalog.json snapshot — v0.9.6 skipped this manual step and kept a
+      # snapshot where a third of the entries had no search_terms.
+      - name: Release PR refreshed the catalog snapshot
+        if: github.event_name == 'pull_request' && matrix.node == '22'
+        run: |
+          if ! git diff HEAD^1 HEAD -- package.json | grep -q '^+  "version"'; then
+            exit 0
+          fi
+          git fetch --depth=1 origin catalog
+          git show FETCH_HEAD:catalog.json > "$RUNNER_TEMP/published.json"
+          node scripts/check-snapshot.mjs catalog.json "$RUNNER_TEMP/published.json"
 
   # Aggregate gate. Branch protection requires the `CI / build` check (see
   # docs/automation.md); keeping a job literally named `build` preserves that

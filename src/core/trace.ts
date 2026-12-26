@@ -3,7 +3,9 @@
 // Never touches stdout — that is the JSON-RPC stream.
 //
 // What is kept per tool (evals/judges/DESIGN.md §13):
-//   find_skill        the query verbatim (model-written keywords) + top 5 ids and scores
+//   find_skill        the query verbatim (model-written keywords), its alternative
+//                     queries when sent (model-written too) and whether the weak-query
+//                     fallback used them + top 5 ids and scores
 //   install_skill     id, ok, file count, missing prerequisite count
 //   offer_skill       id, mode (installed / declined / never / ask / ...)
 //   recommend_skills  mode, returned ids, and only the LENGTH of `context`
@@ -27,12 +29,15 @@ function origin(): Record<string, unknown> {
 export function traceFindSkill(
   query: string,
   results: Array<{ entry: { id: string }; score: number }>,
-  ms: number
+  ms: number,
+  altQueries: readonly string[] = [],
+  altUsed = false
 ): void {
   if (!traceEnabled()) return;
   trace("mcp:find_skill", {
     ...origin(),
     query,
+    ...(altQueries.length > 0 ? { alt: altQueries, alt_used: altUsed } : {}),
     n: results.length,
     top: results.slice(0, 5).map((r) => ({ id: r.entry.id, score: Math.round(r.score * 100) / 100 })),
     ms,

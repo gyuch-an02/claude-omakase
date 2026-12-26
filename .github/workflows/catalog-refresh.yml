@@ -102,6 +102,7 @@ jobs:
       # maintainer build cost: it does not scale with users, who only download
       # the result. Skipped (not failed) when the secret is absent.
       - name: Enrich new entries with search terms
+        id: enrich
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           ENRICH_IDS: ${{ inputs.enrich_ids }}
@@ -156,4 +157,12 @@ jobs:
         if: steps.build.outputs.failed != ''
         run: |
           echo "::error::adapter(s) produced no entries: ${{ steps.build.outputs.failed }} — previous entries were carried over. Check the Federate step log (auth, rate limit, upstream API change)."
+          exit 1
+      # enrich-catalog exits 1 when half or more of its calls produced nothing
+      # (dead key, quota, request shape). continue-on-error lets the catalog
+      # publish with what did work; this turns the run red afterwards.
+      - name: Fail if search-term enrichment broke
+        if: ${{ !cancelled() && steps.enrich.outcome == 'failure' }}
+        run: |
+          echo "::error::search-term enrichment failed — new entries were published without search_terms. Read the Enrich step's 'failed <id>' lines."
           exit 1
