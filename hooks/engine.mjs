@@ -21,15 +21,14 @@ import {
   onboardingAnswered,
   loadProfile,
   installedSkillNames,
-  isInstalled,
+  hasTwin,
   findPrunableSkills,
   pruneFile,
   nudgeAllowed,
   recordNudge,
   recordPromptSkillUsage,
-  hasRecentRepetition,
 } from "./_shared.mjs";
-import { pickSuggestion, PROACTIVE_DEFAULTS } from "./retrieval.mjs";
+import { pickForWork, MAX_PROMPT_CHARS } from "./retrieval.mjs";
 
 const FRESH_SOURCES = new Set(["startup", "clear"]);
 const MIN_PROMPT_CHARS = 12;
@@ -190,10 +189,11 @@ export function evaluatePromptSubmit(ctx = {}) {
     recordPromptSkillUsage(prompt, installed, now);
   }
 
-  // Slash commands and `!` shell pass-throughs are instructions to the harness, not a description of work.
-  if (prompt.length < MIN_PROMPT_CHARS) {
+  // A Hangul syllable says about as much as two Latin letters: "계약서 검토해줘" is a whole request.
+  if (prompt.length + (prompt.match(/[가-힣]/g) ?? []).length < MIN_PROMPT_CHARS) {
     return { shouldNudge: false, reason: "too-short" };
   }
+  // Slash commands and `!` shell pass-throughs are instructions to the harness, not a description of work.
   if (prompt.startsWith("/") || prompt.startsWith("!")) {
     return { shouldNudge: false, reason: "command" };
   }
@@ -205,13 +205,8 @@ export function evaluatePromptSubmit(ctx = {}) {
     return { shouldNudge: false, reason: "budget" };
   }
 
-  const minInstalls = envNum("OMAKASE_SUGGEST_MIN_INSTALLS", PROACTIVE_DEFAULTS.minInstalls);
-  const minStars = envNum("OMAKASE_SUGGEST_MIN_STARS", PROACTIVE_DEFAULTS.minStars);
-  const useCompactIndex =
-    minInstalls >= PROACTIVE_DEFAULTS.absoluteMinInstalls &&
-    minStars >= PROACTIVE_DEFAULTS.absoluteMinStars;
-  const catalog = useCompactIndex ? loadHookCatalogIndex().proactive : loadCatalogEntries();
-  if (catalog.length === 0) {
+  const { trusted } = loadHookCatalogIndex();
+  if (trusted.length === 0) {
     return { shouldNudge: false, reason: "no-catalog" };
   }
 
@@ -221,34 +216,34 @@ export function evaluatePromptSubmit(ctx = {}) {
   const seen =
     state.seen && typeof state.seen === "object" && !Array.isArray(state.seen) ? state.seen : {};
   const declined = declinedIds();
-  const relaxed = ctx.relaxed !== undefined ? Boolean(ctx.relaxed) : hasRecentRepetition(now);
 
   // Best match first, exclusions second: when the skill that fits is installed, refused
   // or just shown, the runner-up is a worse fit (ClickHouse for a Postgres user), not a substitute.
-  const top = pickSuggestion(catalog, prompt, { minInstalls, minStars, relaxed });
+  const work = pickForWork(trusted, prompt);
+  const top = work[0];
   const known =
-    top !== null &&
-    (isInstalled(top.entry, installed) ||
+    top &&
+    // Any skill that fits this request as well as the best one will do, whoever made it.
+    (work.some((w) => w.size === top.size && hasTwin(w.entry, installed)) ||
       isSnoozed(top.entry.id, now) ||
       now - (seen[top.entry.id] ?? 0) < repeatMs ||
-      // The compact index leaves out little-used skills, whose names the twin rule needs.
+      // The compact index leaves out most skills, whose names the twin rule needs.
       isDeclined(top.entry, declined, declined.size > 0 ? loadCatalogEntries() : []));
   const best = known ? null : top;
-  if (!top && RECURRING_RE.test(prompt.slice(0, PROACTIVE_DEFAULTS.maxPromptChars))) {
+  if (!top && RECURRING_RE.test(prompt.slice(0, MAX_PROMPT_CHARS))) {
     if (commit && !recordNudge(sessionId, "suggest", now)) return UNSAVED;
     return {
       shouldNudge: true,
       reason: "recurring",
-      relaxed,
       type: "suggest",
       additionalContext:
         "[omakase suggest] The user says they do this work again and again. Do the request first. If it is a " +
         "repeatable computer task, call omakase.find_skill with core keywords in English and the user's language; " +
-        "if one skill clearly fits, offer it in ONE sentence and install only after a yes. If nothing fits, say nothing about it.",
+        "if one skill clearly fits, say why in ONE sentence and call omakase.offer_skill with its id; install only after a yes. If nothing fits, say nothing about it.",
     };
   }
   if (!best) {
-    return { shouldNudge: false, reason: known ? "skipped" : "below-gate", relaxed };
+    return { shouldNudge: false, reason: known ? "skipped" : "below-gate" };
   }
 
   if (commit) {
@@ -268,20 +263,24 @@ export function evaluatePromptSubmit(ctx = {}) {
   const why = best.reasons.slice(0, 3).join(", ");
   const proof = e.verified
     ? "human-verified"
-    : `${(e.installs ?? 0).toLocaleString("en-US")} installs on skills.sh`;
+    : e.installs
+      ? `${e.installs.toLocaleString("en-US")} installs on skills.sh`
+      : e.titles
+        ? "one of Omakase's role picks, not human-verified"
+        : "from Anthropic's own repository, not human-verified";
   const full = cleanText(e.description);
   const description = full.length > MAX_DESCRIPTION ? `${full.slice(0, MAX_DESCRIPTION)}…` : full;
   const additionalContext =
     `[omakase suggest] The user's request looks related to: ${why}. ` +
     `An established skill (${proof}) matches and is NOT installed: "${cleanText(e.name)}" (id: ${cleanText(e.id)}) — ${description} ` +
-    `If it genuinely fits what they're doing right now, mention it in ONE sentence with WHY and ask if they ` +
-    `want it installed (omakase.install_skill, ask first). If it does not actually fit, say nothing and carry on. ` +
+    `Do the request first, with what you have. Then end the turn with the offer: ONE sentence on what the skill would ` +
+    `add next time, and a call to omakase.offer_skill with its id; install only after a yes. Having done the work well ` +
+    `yourself is no reason to skip it. If the skill is for a different job than this one, say nothing about it. ` +
     `Do not show a list; this is a single optional suggestion and the only one this session.`;
 
   return {
     shouldNudge: true,
     reason: "suggest",
-    relaxed,
     type: "suggest",
     skillId: e.id,
     additionalContext,

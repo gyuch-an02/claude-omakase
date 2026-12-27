@@ -10,23 +10,6 @@ export type EntryKind = "claude_skill" | "claude_code_skill";
 // See docs/adr/0003-source-trust-vs-verified.md.
 export type SourceTrust = "official" | "community";
 
-export type UserParamType =
-  | "directory_picker"
-  | "file_picker"
-  | "text"
-  | "password"
-  | "select";
-
-export interface UserParam {
-  key: string;
-  label: string;
-  type: UserParamType;
-  required?: boolean;
-  default?: string;
-  placeholder?: string;
-  options?: { value: string; label: string }[];
-}
-
 export interface SkillFile {
   source: string; // https URL
   target: string; // relative path under ~/.claude/skills/<id>/
@@ -38,7 +21,6 @@ export interface Install {
   command?: string;
   args?: string[];
   env?: Record<string, string>;
-  user_params?: UserParam[];
   skill_files?: SkillFile[];
 }
 
@@ -121,10 +103,4 @@ export interface Profile {
   tools?: string[];
   usecases?: string[];
   updated_at?: string;
-}
-
-export interface Environment {
-  platform: "darwin" | "win32" | "linux";
-  claude_code_dir: string | null;
-  claude_code_present: boolean;
 }

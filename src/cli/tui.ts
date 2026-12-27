@@ -240,7 +240,7 @@ export class Counter {
   private async install(e: Entry, partial: boolean): Promise<facts.OpResult> {
     const title = facts.entryTitle(e, this.t);
     this.installing = title;
-    const job = this.watched(e.id, (id) => installSkill.handle({ id, force: false, partial, inputs: {} }));
+    const job = this.watched(e.id, (id) => installSkill.handle({ id, force: false, partial }));
     const result = await this.work(this.t("installing"), title, job);
     this.installing = null;
     if (result.ok) this.installed.push(title);

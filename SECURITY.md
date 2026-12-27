@@ -33,10 +33,14 @@ Out of scope:
 | Path | Purpose |
 |---|---|
 | `$CLAUDE_CONFIG_DIR/skills/<id>/` (default `~/.claude/skills/<id>/`) | Skill files dropped by `install_skill` (or drafted by `propose_new_skill`). |
-| `$CLAUDE_CONFIG_DIR/omakase-state/` | Local hook state (`nudges.json`, `repetition.json`, `suggest.json`, `session.json`, `usage.json`, `prune.json`). |
+| `$CLAUDE_CONFIG_DIR/omakase-state/` | Local hook state (`nudges.json`, `repetition.json`, `suggest.json`, `session.json`, `usage.json`, `prune.json`, `catalog-hook-index.json`). |
+| `$CLAUDE_CONFIG_DIR/omakase-state/trace.jsonl`, `queries.jsonl` | Optional logs, off unless you set `OMAKASE_TRACE=1` or `CLAUDE_OMAKASE_QUERY_LOG=1` (see [`docs/hooks.md`](docs/hooks.md)). Each keeps one older file. |
+| `$CLAUDE_CONFIG_DIR/hooks/omakase/` | Hook files, only with the manual installer. |
 | `~/.config/claude-omakase/profile.json` | User profile. |
 | `~/.local/share/claude-omakase/installed/<id>.json` | Install receipts. |
 | `~/.local/share/claude-omakase/declined.json` | Permanently declined ("never recommend") skill ids. |
+| `~/.local/share/claude-omakase/snoozed.json`, `onboarding.json` | Skills you said "not now" to; whether you answered the starter pack. |
+| `~/.local/share/claude-omakase/backups/` | Copies of skills you wrote or edited, saved before Omakase replaces or removes them. Never deleted automatically. |
 | `~/.cache/claude-omakase/catalog.json` | Cached catalog with 6h TTL. |
 
 Nothing else.

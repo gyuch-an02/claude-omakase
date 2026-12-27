@@ -77,7 +77,7 @@ test("omakase end-to-end flow: scan → gap → install → find → propose", a
 
   // 3. User installs three of the four starter staples (by hand, over a session).
   for (const id of ["grill-me", "quick-review", "understand-anything"]) {
-    const res = await installSkill({ id, force: false, inputs: {} });
+    const res = await installSkill({ id, force: false });
     assert.equal(res.ok, true, `install ${id}`);
     assert.ok(existsSync(join(env.skillsDir, id, "SKILL.md")), `${id} landed on disk`);
     assert.match(res.next_step, /trigger phrase/i, "install onboards with a trigger phrase");
@@ -108,7 +108,7 @@ test("omakase end-to-end flow: scan → gap → install → find → propose", a
 
   // 5. Complete the pack → no gap left → quiet.
   {
-    await installSkill({ id: "write-a-skill", force: false, inputs: {} });
+    await installSkill({ id: "write-a-skill", force: false });
     const rec = await recommend({ limit: 1 });
     assert.equal(rec.mode, "quiet", "complete pack → no more nudges");
   }

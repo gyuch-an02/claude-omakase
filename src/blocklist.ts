@@ -25,6 +25,10 @@ export function has(id: string): boolean {
   return load().has(id);
 }
 
+const key = (name: string) => name.trim().toLowerCase().replace(/[\s_]+/g, "-");
+const extendsName = (long: string, short: string) => short.includes("-") && long.startsWith(`${short}-`);
+const twins = (a: string, b: string) => a === b || extendsName(a, b) || extendsName(b, a);
+
 /**
  * Test for entries to leave out of searches: the declined ones and their near twins, which have
  * the same name or, from two words up, extend it ("sql-optimization" → "sql-optimization-patterns").
@@ -33,13 +37,11 @@ export function has(id: string): boolean {
 export function excluder(entries: Entry[]): ((e: Entry) => boolean) | undefined {
   const ids = load();
   if (ids.size === 0) return undefined;
-  const key = (name: string) => name.trim().toLowerCase().replace(/[\s_]+/g, "-");
-  const extendsName = (long: string, short: string) => short.includes("-") && long.startsWith(`${short}-`);
   const names = entries.filter((e) => ids.has(e.id)).map((e) => key(e.name));
   return (e) => {
     if (ids.has(e.id)) return true;
     const name = key(e.name);
-    return names.some((n) => n === name || extendsName(name, n) || extendsName(n, name));
+    return names.some((n) => twins(n, name));
   };
 }
 
@@ -47,7 +49,25 @@ export function excluder(entries: Entry[]): ((e: Entry) => boolean) | undefined 
 export function add(id: string): void {
   const set = load();
   if (set.has(id)) return;
-  set.add(id);
+  save(set.add(id));
+}
+
+/** Take back a "never" for exactly this id (no-op when it is not blocked). */
+export function unblock(id: string): void {
+  const set = load();
+  if (set.delete(id)) save(set);
+}
+
+/** Take back a "never", by id or name, also when a near twin is what blocks it. Returns the ids that were blocked. */
+export function remove(idOrName: string, entries: Entry[]): string[] {
+  const set = load();
+  const name = (id: string) => key(entries.find((e) => e.id === id)?.name ?? id);
+  const lifted = [...set].filter((id) => id === idOrName || twins(name(id), name(idOrName)));
+  if (lifted.length > 0) save(new Set([...set].filter((id) => !lifted.includes(id))));
+  return lifted;
+}
+
+function save(set: Set<string>): void {
   const dir = omakaseStateDir();
   mkdirSync(dir, { recursive: true });
   // Atomic write: a concurrent decline or a crash mid-write must not leave a

@@ -70,24 +70,27 @@ install_chef_skill() {
 # engine.mjs are not hooks themselves but modules the three hooks import at
 # runtime — without them every hook dies with ERR_MODULE_NOT_FOUND.
 HOOK_FILES="omakase-session-start.mjs omakase-repetition.mjs omakase-suggest.mjs _shared.mjs retrieval.mjs engine.mjs"
+# The role picks: which skills the prompt hook may offer, with their Korean titles.
+PROFILES="customer-support.json data-scientist.json designer.json developer.json devops.json everyday.json finance.json frontend-dev.json human-resources.json legal.json marketing.json product-manager.json researcher.json sales.json security-engineer.json"
 
 install_hooks() {
   local hooks_dir="$CLAUDE_DIR/hooks/omakase"
   mkdir -p "$hooks_dir"
-  local base="https://raw.githubusercontent.com/gyuch-an02/claude-omakase/main/hooks"
+  local base="https://raw.githubusercontent.com/gyuch-an02/claude-omakase/main"
   local stage
   stage="$(mktemp -d "$hooks_dir/.stage.XXXXXX")"
+  mkdir "$stage/hooks" "$stage/profiles"
   local h
-  for h in $HOOK_FILES; do
+  for h in $(printf 'hooks/%s ' $HOOK_FILES) $(printf 'profiles/%s ' $PROFILES); do
     if ! curl -fsSL "$base/$h" -o "$stage/$h"; then
       rm -rf "$stage"
       red "failed to download $h from $base/$h"
       exit 1
     fi
   done
-  for h in $HOOK_FILES; do
-    mv -f "$stage/$h" "$hooks_dir/$h"
-  done
+  mkdir -p "$hooks_dir/profiles"
+  mv -f "$stage"/hooks/* "$hooks_dir/"
+  mv -f "$stage"/profiles/* "$hooks_dir/profiles/"
   rm -rf "$stage"
   green "Installed proactive hooks at $hooks_dir/"
 }
@@ -143,7 +146,8 @@ Skip it if you installed the omakase plugin, which already includes the hooks.
       { "hooks": [ { "type": "command", "command": "node \"${hooks_dir}/omakase-session-start.mjs\"" } ] }
     ],
     "PostToolUse": [
-      { "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit|Skill|Read", "hooks": [ { "type": "command", "command": "node \"${hooks_dir}/omakase-repetition.mjs\"" } ] }
+      { "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit", "hooks": [ { "type": "command", "command": "node \"${hooks_dir}/omakase-repetition.mjs\"" } ] },
+      { "matcher": "Skill|Read", "hooks": [ { "type": "command", "command": "node \"${hooks_dir}/omakase-repetition.mjs\"", "async": true } ] }
     ],
     "UserPromptSubmit": [
       { "hooks": [ { "type": "command", "command": "node \"${hooks_dir}/omakase-suggest.mjs\"" } ] }

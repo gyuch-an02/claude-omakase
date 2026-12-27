@@ -14,7 +14,7 @@ executor*).
 npm install
 npm run lint        # eslint src scripts hooks
 npm run typecheck   # tsc --noEmit
-npm run build       # tsc → dist/
+npm run build       # esbuild bundle → dist/, unpacks catalog.json
 npm test            # node --test over src/**/*.test.ts, scripts/*.test.mjs, hooks/*.test.mjs
 ```
 
@@ -103,10 +103,12 @@ unless that env is set — tests rely on it.
   (session-start, repetition detector, prompt suggester) nudge the chef.
   Onboarding repeats at most every 30 days until the picker is answered. Repetition
   counts commands and documents, never code files or similar chat requests.
-- **Silence is the default.** The suggest hook's gate is `pickSuggestion` in
-  `hooks/retrieval.mjs` (quality floor + "prompt names the skill or contains a
-  whole synonym phrase") — deliberately stricter than `rank()`, which serves
-  explicit `find_skill` searches. The nudge budget is per kind
+- **Silence is the default.** The suggest hook's gate is `pickForWork` in
+  `hooks/retrieval.mjs`: a plain work request ("review this contract") that fits one of the
+  `trustedEntries` (role picks, verified, Anthropic's repos; installs and stars do not count).
+  Deliberately stricter than `find_skill`'s search. Measure it with
+  `node evals/offers/eval-offers.mjs` and tune on the `tune` split only; the `blind` split has been
+  seen, so a new rule needs new blind prompts. The nudge budget is per kind
   (`nudgeAllowed(session, kind)`/`recordNudge` in `hooks/_shared.mjs`):
   suggest 1 and repetition 1 per session, onboarding/prune share 1 "start"
   nudge, and `OMAKASE_NUDGES_PER_SESSION` caps the session total (default 3;
@@ -125,7 +127,8 @@ unless that env is set — tests rely on it.
   (`skills/omakase-chef/`, the plugin default path), and the three hooks
   auto-registered via `hooks/hooks.json`.
 - Plugin hooks read `${CLAUDE_PLUGIN_ROOT}/hooks/`, whose `../catalog.json.gz`
-  fallback resolves to the committed catalog — no cache seeding needed.
+  fallback resolves to the committed catalog — no cache seeding needed. `../profiles/` gives
+  the hooks the role picks; the manual install does not copy it, and the hooks work without it.
 - `scripts/installer-contract.test.mjs` pins the seams: plugin.json version ==
   package.json version, hooks.json files exist, events/matcher parity with the
   manual snippet, chef skill path shared by both install channels.

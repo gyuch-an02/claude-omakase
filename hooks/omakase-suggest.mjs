@@ -6,8 +6,7 @@
  * hooks and MCP Prompts share one single source of truth.
  *
  * State: ~/.claude/omakase-state/{suggest,nudges,usage}.json. No network, no telemetry.
- * Tunables: OMAKASE_SUGGEST_MIN_INSTALLS / _MIN_STARS (quality floor),
- *           OMAKASE_SUGGEST_REPEAT_DAYS (default 30),
+ * Tunables: OMAKASE_SUGGEST_REPEAT_DAYS (default 30),
  *           OMAKASE_SUGGEST_PER_SESSION (default 1) for this hook's own allowance,
  *           OMAKASE_NUDGES_PER_SESSION (default 3 over all hooks; 0 = off) /
  *           OMAKASE_NUDGES_PER_DAY (default unlimited) for the shared ceilings
@@ -38,7 +37,6 @@ function main() {
     branch: decision.reason,
     nudge: decision.shouldNudge ? decision.type : undefined,
     skill: decision.skillId,
-    relaxed: decision.relaxed || undefined,
     ...promptDigest(prompt),
     evalMs: Math.round(performance.now() - started),
     ms: Math.round(performance.now()),

@@ -58,6 +58,12 @@ test("installer contract: install.sh and cli/install.ts ship the same hook files
   assert.deepEqual(shHookFiles().sort(), tsHookFiles().sort());
 });
 
+test("installer contract: install.sh downloads every role profile", () => {
+  const sh = readFileSync(join(repoRoot, "install.sh"), "utf8");
+  const listed = sh.match(/^PROFILES="([^"]+)"/m)?.[1].split(" ");
+  assert.deepEqual(listed, readdirSync(join(repoRoot, "profiles")).filter((f) => f.endsWith(".json")).sort());
+});
+
 test("installer contract: HOOK_FILES covers every hook's transitive local imports", () => {
   const shipped = new Set(shHookFiles());
   // Entry points = the shipped files that are actual hooks (omakase-*.mjs);
@@ -100,6 +106,17 @@ test("plugin contract: no committed file is over the plugin directory's 5 MiB li
   const files = execFileSync("git", ["ls-files", "-z"], { cwd: repoRoot, encoding: "utf8" }).split("\0").filter(Boolean);
   const big = files.filter((f) => existsSync(join(repoRoot, f)) && statSync(join(repoRoot, f)).size > 5 * 1024 * 1024);
   assert.deepEqual(big, []);
+});
+
+test("plugin contract: installing the plugin downloads no npm packages", () => {
+  // Claude Code installs a plugin's npm packages when package.json sits beside a lock file:
+  // 140 MB that nothing in the plugin uses (the hooks have no imports, the server comes from npx).
+  // It skips a package.json that has "overrides", even an empty one:
+  // https://code.claude.com/docs/en/plugins/loading ("No overrides or patches").
+  const pkg = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
+  assert.ok(pkg.overrides, 'keep "overrides" in package.json');
+  // With runtime dependencies /plugin would also show "packages not installed", and npx would download them.
+  assert.equal(pkg.dependencies, undefined, "scripts/build.mjs bundles what the server needs: add packages to devDependencies");
 });
 
 test("plugin contract: with only catalog.json.gz beside them, the hooks still have a catalog", () => {
@@ -166,15 +183,20 @@ test("plugin contract: hooks.json registers the same events/matcher as the insta
   }
 });
 
-test("docs contract: the README's manual hooks snippet uses the plugin's PostToolUse matcher", () => {
+test("docs contract: the manual hooks snippets use the plugin's PostToolUse matchers, usage tracking in the background", () => {
   // Manual installers copy this snippet; a stale matcher (no Skill|Read) means no
   // usage tracking, so the prune check offers to remove skills they use daily.
   const cfg = JSON.parse(readFileSync(join(repoRoot, "hooks", "hooks.json"), "utf8"));
-  const readme = readFileSync(join(repoRoot, "README.md"), "utf8");
-  assert.ok(
-    readme.includes(`"matcher": "${cfg.hooks.PostToolUse[0].matcher}"`),
-    `README hooks snippet must use matcher "${cfg.hooks.PostToolUse[0].matcher}"`
-  );
+  const [work, usage] = cfg.hooks.PostToolUse;
+  assert.equal(usage.matcher, "Skill|Read");
+  // That branch only records usage and prints nothing, so no tool call should wait for it.
+  assert.equal(usage.hooks[0].async, true);
+  assert.equal(work.hooks[0].async, undefined, "a repetition note must reach Claude in the same turn");
+  for (const f of ["README.md", "install.sh", "src/cli/install.ts"]) {
+    const text = readFileSync(join(repoRoot, f), "utf8");
+    assert.ok(text.includes(`"matcher": "${work.matcher}"`), `${f} must use matcher "${work.matcher}"`);
+    assert.match(text, /"matcher": "Skill\|Read"[\s\S]{0,160}"async": true/, f);
+  }
 });
 
 test("plugin contract: the chef skill lives at the plugin's default skills path", () => {

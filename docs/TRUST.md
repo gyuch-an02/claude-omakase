@@ -117,7 +117,8 @@ reference scripts and docs beside it. For an **unverified** entry whose source i
 a GitHub `SKILL.md` inside a subdirectory, `install_skill` lists that directory
 at install time (one `api.github.com` git-trees call) and mirrors its regular
 files — capped at 1,000 files / 10 MiB, skipping symlinks and submodules, every
-target path validated like any other. If the listing fails it installs
+target path validated like any other. If the listing fails and
+`SKILL.md` needs other files, nothing is installed; `partial: true` installs
 `SKILL.md` alone and returns a `warning` that Claude must relay.
 
 - **Scripts land on disk; Omakase executes none of them.** They run only if the
@@ -125,9 +126,12 @@ target path validated like any other. If the listing fails it installs
   decision as installing the `SKILL.md` that tells Claude to run them.
 - **Verified entries are never expanded.** The audit covers the listed files;
   installing more would silently exceed it.
-- **Not pinned.** Community files are fetched from the branch (or `HEAD`) at
-  install time, so what installs is what upstream serves that day, not what the
-  catalog build saw. Verified entries may pin a commit SHA in their URLs.
+- **One commit per install.** Omakase looks up the commit the branch (or `HEAD`)
+  points at, takes every file from that commit, scans those files and notes the
+  commit in the receipt. What installs is what upstream serves that day, which can
+  differ from what the catalog build saw. If the lookup fails, the install goes on
+  from the branch and the receipt has no commit. Verified entries may pin a commit
+  SHA in their URLs.
 
 ## Rollback
 

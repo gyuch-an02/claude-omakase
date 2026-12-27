@@ -34,6 +34,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm test
+      - run: node scripts/smoke-tarball.mjs
       # Pull request checkout is a merge commit. Its first parent is the base.
       - name: Build changed web UI
         if: github.event_name == 'pull_request' && matrix.node == '22'

@@ -1,4 +1,4 @@
-// Install/uninstall claude_code_skill (and, for now, claude_skill) entries by
+// Install claude_code_skill (and, for now, claude_skill) entries by
 // writing files into ~/.claude/skills/<id>/. Claude Code watches that folder, so
 // a new skill shows up in the current session.
 
@@ -8,7 +8,7 @@ import { writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { claudeCodeSkillsDir, omakaseStateDir } from "../paths.js";
 import type { Entry, SkillFile } from "../types.js";
-import { lintFiles } from "../safety.js";
+import { lintFiles, type FileToLint, type SafetyFinding } from "../safety.js";
 import { missingReferences } from "../scan.js";
 
 // Bound each skill-file download so a slow or hostile source can't hang the
@@ -25,11 +25,15 @@ const MAX_ARCHIVE_BYTES = 500 * 1024 * 1024; // unpacked, read as a stream and n
 
 const RAW_SKILL_MD =
   /^https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/([^/]+)\/(.+)\/SKILL\.md$/;
+const RAW_PREFIX = /^(https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/)([^/]+)\//;
+const COMMIT = /^[0-9a-f]{40}$/;
 
 export interface ResolvedFiles {
   files: SkillFile[];
   /** Targets git marks executable (mode 100755). */
   executable: Set<string>;
+  /** The commit every file comes from. Missing when the source is not GitHub or did not say. */
+  commit?: string;
   /** Set when the skill could NOT be mirrored completely — surface it to the user. */
   warning?: string;
   /** Only SKILL.md could be resolved although the skill may have more files. */
@@ -52,7 +56,7 @@ interface TreeNode {
 //
 // For such an entry we list the skill's directory at install time — ONE call to
 // the GitHub git-trees API, which works unauthenticated — and mirror every file
-// in it. Doing this at install rather than at catalog build keeps catalog.json
+// in it, all from the one commit the branch pointed at when we started. Doing this at install rather than at catalog build keeps catalog.json
 // small (it is parsed on every prompt by the hooks) and always matches upstream.
 //
 // Deliberately NOT expanded:
@@ -69,51 +73,114 @@ export function willMirrorDirectory(entry: Entry): boolean {
   return !entry.verified && Boolean(only && only.target === "SKILL.md" && RAW_SKILL_MD.test(only.source));
 }
 
+/** Who owns the GitHub folder a skill is installed from, and its address. */
+export function githubFolder(entry: Entry): { owner: string; url: string } | undefined {
+  const m = RAW_SKILL_MD.exec(entry.install.skill_files?.[0]?.source ?? "");
+  if (!m) return undefined;
+  const [, owner, repo, ref, dir] = m as unknown as [string, string, string, string, string];
+  return { owner, url: `https://github.com/${owner}/${repo}/tree/${encodePath(decodePath(ref))}/${encodePath(decodePath(dir))}` };
+}
+
+/**
+ * The commit a branch or tag points at, asked the way `git ls-remote` does (git protocol v2),
+ * which does not count against the 60 API calls an hour. The trees API can't tell: its `sha` is
+ * the folder's, and raw.githubusercontent.com serves files by commit only.
+ */
+async function resolveCommit(owner: string, repo: string, ref: string): Promise<string | undefined> {
+  if (COMMIT.test(ref)) return ref;
+  const names = ref === "HEAD" ? ["HEAD"] : [`refs/heads/${ref}`, `refs/tags/${ref}`];
+  const packet = (s: string) => (Buffer.byteLength(s) + 4).toString(16).padStart(4, "0") + s;
+  try {
+    const res = await fetch(`https://github.com/${owner}/${repo}.git/git-upload-pack`, {
+      method: "POST",
+      signal: AbortSignal.timeout(LIST_TIMEOUT_MS),
+      headers: { "Git-Protocol": "version=2", "Content-Type": "application/x-git-upload-pack-request", "User-Agent": "claude-omakase" },
+      body: `${packet("command=ls-refs\n")}0001${packet("peel\n")}${names.map((n) => packet(`ref-prefix ${n}\n`)).join("")}0000`,
+    });
+    if (!res.ok) return undefined;
+    // Each line: 4 characters of length, "<sha> <name>", and for an annotated tag " peeled:<commit>".
+    const refs = (await res.text()).split("\n").map((line) => line.slice(4).split(" "));
+    const hit = names.map((n) => refs.find(([, name]) => name === n)).find(Boolean);
+    const sha = hit?.[2]?.replace("peeled:", "") ?? hit?.[0];
+    return sha && COMMIT.test(sha) ? sha : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const atCommit = (files: SkillFile[], commit: string | undefined): SkillFile[] =>
+  commit ? files.map((f) => ({ ...f, source: f.source.replace(RAW_PREFIX, `$1${commit}/`) })) : files;
+
+/** Files installed exactly as declared, from one commit when they all come from one GitHub repo. */
+async function resolveDeclared(declared: SkillFile[]): Promise<ResolvedFiles> {
+  const [, prefix, owner, repo, ref] = RAW_PREFIX.exec(declared[0]?.source ?? "") ?? [];
+  const commit =
+    owner && repo && ref && declared.every((f) => f.source.startsWith(`${prefix}${ref}/`))
+      ? await resolveCommit(owner, repo, decodePath(ref))
+      : undefined;
+  return { files: atCommit(declared, commit), executable: new Set(), ...(commit ? { commit } : {}) };
+}
+
+// The last folder listing. A commit never changes, so installing the update the user just looked at needs no second API call.
+let lastListing: { key: string; tree: TreeNode[] } | undefined;
+
 export async function resolveSkillFiles(entry: Entry): Promise<ResolvedFiles> {
   const declared = entry.install.skill_files ?? [];
   const only = declared.length === 1 ? declared[0] : undefined;
   const m = only && only.target === "SKILL.md" ? RAW_SKILL_MD.exec(only.source) : null;
-  if (entry.verified || !m) return { files: declared, executable: new Set() };
+  if (entry.verified || !m) return resolveDeclared(declared);
 
   const [, owner, repo, rawRef, rawDir] = m as unknown as [string, string, string, string, string];
   // Some catalog URLs are already percent-encoded ("Evidence%20Insight"); encoding them again is a 404.
   const ref = decodePath(rawRef);
   const dir = decodePath(rawDir);
-  const source = `https://github.com/${owner}/${repo}/tree/${encodePath(ref)}/${encodePath(dir)}`;
+  const source = githubFolder(entry)!.url;
+  let commit = await resolveCommit(owner, repo, ref);
   const fallback = (why: string, retry = "Try again later"): ResolvedFiles => ({
-    files: declared,
+    files: atCommit(declared, commit),
     executable: new Set(),
+    ...(commit ? { commit } : {}),
     incomplete: { why, retry },
     warning: `${why}; installed SKILL.md only — files it references may be missing. Source: ${source}`,
   });
 
   let tree: TreeNode[];
   let retry: string | undefined;
+  const key = `${owner}/${repo}/${commit}/${dir}`;
   try {
-    const headers: Record<string, string> = {
-      Accept: "application/vnd.github+json",
-      "User-Agent": "claude-omakase",
-    };
-    const token = process.env["GITHUB_TOKEN"] ?? process.env["GH_TOKEN"];
-    if (token) headers["Authorization"] = `Bearer ${token}`;
-    const res = await fetch(
-      `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(`${ref}:${dir}`)}?recursive=1`,
-      { signal: AbortSignal.timeout(LIST_TIMEOUT_MS), headers }
-    );
-    const reset = Number(res.headers.get("x-ratelimit-reset"));
-    if (!res.ok && reset > 0) {
-      const at = new Date(reset * 1000);
-      retry = `Try again after ${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+    if (!commit) throw new Error("its current version is unknown");
+    if (lastListing?.key === key) tree = lastListing.tree;
+    else {
+      const headers: Record<string, string> = {
+        Accept: "application/vnd.github+json",
+        "User-Agent": "claude-omakase",
+      };
+      const token = process.env["GITHUB_TOKEN"] ?? process.env["GH_TOKEN"];
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+      const res = await fetch(
+        `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(`${commit}:${dir}`)}?recursive=1`,
+        { signal: AbortSignal.timeout(LIST_TIMEOUT_MS), headers }
+      );
+      const reset = Number(res.headers.get("x-ratelimit-reset"));
+      if (!res.ok && reset > 0) {
+        const at = new Date(reset * 1000);
+        retry = `Try again after ${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const body = (await res.json()) as { tree?: unknown; truncated?: unknown };
+      if (!Array.isArray(body.tree) || body.truncated === true) throw new Error("the list is cut off");
+      tree = body.tree as TreeNode[];
+      lastListing = { key, tree };
     }
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const body = (await res.json()) as { tree?: unknown; truncated?: unknown };
-    if (!Array.isArray(body.tree) || body.truncated === true) throw new Error("the list is cut off");
-    tree = body.tree as TreeNode[];
   } catch (e) {
     // Without a token GitHub allows 60 listings an hour, shared by everyone behind the same
     // address. The repo archive has no such limit, so read the file names from there instead.
+    // It also names its commit, for when the branch could not be looked up.
     try {
-      tree = await listFromArchive(owner, repo, ref, dir);
+      const archive = await listFromArchive(owner, repo, commit ?? ref, dir);
+      commit ??= archive.commit;
+      if (!commit) throw new Error("the archive names no commit", { cause: e });
+      tree = archive.nodes;
     } catch {
       return fallback(`could not list the skill's files on GitHub (${(e as Error).message})`, retry);
     }
@@ -137,7 +204,7 @@ export async function resolveSkillFiles(entry: Entry): Promise<ResolvedFiles> {
     bytes += size;
     sizes.set(node.path, size);
     files.push({
-      source: `https://raw.githubusercontent.com/${owner}/${repo}/${encodePath(`${ref}/${dir}/${node.path}`)}`,
+      source: `https://raw.githubusercontent.com/${owner}/${repo}/${encodePath(`${commit}/${dir}/${node.path}`)}`,
       target: node.path,
     });
     if (node.mode === "100755") executable.add(node.path);
@@ -166,12 +233,13 @@ export async function resolveSkillFiles(entry: Entry): Promise<ResolvedFiles> {
   return {
     files: files.filter((f) => !tooBig.has(f.target)),
     executable,
+    commit,
     ...(notes.length > 0 ? { warning: notes.join("; ") } : {}),
   };
 }
 
-/** The files under `dir`, read from the headers of the repo's tar.gz archive. */
-async function listFromArchive(owner: string, repo: string, ref: string, dir: string): Promise<TreeNode[]> {
+/** The files under `dir` and the commit, read from the headers of the repo's tar.gz archive. */
+async function listFromArchive(owner: string, repo: string, ref: string, dir: string): Promise<{ nodes: TreeNode[]; commit?: string }> {
   const res = await fetch(`https://codeload.github.com/${owner}/${repo}/tar.gz/${encodePath(ref)}`, {
     signal: AbortSignal.timeout(ARCHIVE_TIMEOUT_MS),
   });
@@ -181,6 +249,7 @@ async function listFromArchive(owner: string, repo: string, ref: string, dir: st
   let skip = 0; // rest of a file body
   let total = 0;
   let longPath: string | undefined;
+  let commit: string | undefined;
   for await (const chunk of res.body.pipeThrough(new DecompressionStream("gzip"))) {
     total += chunk.byteLength;
     if (total > MAX_ARCHIVE_BYTES) throw new Error("the repository is too large");
@@ -195,11 +264,12 @@ async function listFromArchive(owner: string, repo: string, ref: string, dir: st
       const size = parseInt(text(124, 136), 8) || 0;
       const end = 512 + Math.ceil(size / 512) * 512;
       const type = text(156, 157);
-      if (type === "x") {
-        // Paths over 100 characters come in an extra record before the file.
+      if (type === "x" || type === "g") {
+        // Paths over 100 characters come in an extra record before the file; the first record of all names the commit.
         if (size > 1024 * 1024) throw new Error("unreadable archive");
         if (buf.length < end) break;
-        longPath = / path=([^\n]*)\n/.exec(buf.toString("utf8", 512, 512 + size))?.[1];
+        if (type === "g") commit ??= / comment=([0-9a-f]{40})\n/.exec(buf.toString("utf8", 512, 512 + size))?.[1];
+        else longPath = / path=([^\n]*)\n/.exec(buf.toString("utf8", 512, 512 + size))?.[1];
       } else {
         const prefix = text(345, 500);
         // The first folder is the archive's own ("skills-HEAD/").
@@ -214,7 +284,7 @@ async function listFromArchive(owner: string, repo: string, ref: string, dir: st
       buf = buf.subarray(end);
     }
   }
-  return nodes;
+  return { nodes, ...(commit ? { commit } : {}) };
 }
 
 function encodePath(p: string): string {
@@ -234,6 +304,10 @@ export interface InstallResult {
   files: number;
   /** sha256 per installed file; goes in the receipt so a later update can see the user's edits. */
   hashes: Record<string, string>;
+  /** The commit the files came from, when known; goes in the receipt. */
+  commit?: string;
+  /** `review` said no: nothing was replaced. */
+  held?: true;
   /** The installed folder already had exactly these files, so it was left alone. */
   unchanged?: boolean;
   /** Copy of the folder that was replaced, when it was not exactly what Omakase installed. */
@@ -252,6 +326,8 @@ export interface InstallOptions {
    * (edited, or never Omakase's) is copied to the backup folder first.
    */
   knownHashes?: Record<string, string>;
+  /** Looks at the downloaded and checked files before anything is replaced; false stops there. */
+  review?: (hashes: Record<string, string>, files: FileToLint[], warnings: SafetyFinding[]) => boolean;
 }
 
 export async function install(
@@ -322,13 +398,13 @@ SKILL.md content from the upstream source:
       return { skillDir: dest, files: 1, hashes, ...commit(hashes) };
     }
 
-    const { files, executable, warning: initialWarning, incomplete, tooLarge } = await resolveSkillFiles(entry);
+    const { files, executable, commit: sha, warning: initialWarning, incomplete, tooLarge } = await resolveSkillFiles(entry);
     if (incomplete && existsSync(dest) && readdirSync(dest).some((f) => f !== "SKILL.md" && !GENERATED.has(f))) {
       throw notComplete(entry, incomplete, true);
     }
     if (incomplete && !tooLarge && !options.partial) throw notComplete(entry, incomplete, options.update);
     const hashes: Record<string, string> = {};
-    const downloadedForLint: { path: string; content: string; isExecutable: boolean }[] = [];
+    const downloadedForLint: FileToLint[] = [];
     let downloadedTotalBytes = 0;
 
     for (const file of files) {
@@ -390,14 +466,18 @@ SKILL.md content from the upstream source:
     ].filter(Boolean);
     const combinedWarning = warningParts.length > 0 ? warningParts.join("; ") : undefined;
 
-    const committed = commit(hashes);
-    return {
+    const result = {
       skillDir: dest,
       files: files.length,
       hashes,
-      ...committed,
+      ...(sha ? { commit: sha } : {}),
       ...(combinedWarning ? { warning: combinedWarning } : {}),
     };
+    if (options.review && !options.review(hashes, downloadedForLint, safetyResult.warnings)) {
+      rmSync(stage, { recursive: true, force: true });
+      return { ...result, held: true };
+    }
+    return { ...result, ...commit(hashes) };
   } catch (e) {
     rmSync(stage, { recursive: true, force: true });
     throw e;
@@ -421,7 +501,7 @@ function pathExists(path: string): boolean {
   return lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 }
 
-function sha256(data: Buffer | string): string {
+export function sha256(data: Buffer | string): string {
   return createHash("sha256").update(data).digest("hex");
 }
 
@@ -512,12 +592,6 @@ export function plainFsError(e: unknown): Error {
   return e instanceof Error ? e : new Error(String(e));
 }
 
-export function uninstall(id: string): void {
-  assertSafeId(id);
-  const dir = join(claudeCodeSkillsDir(), id);
-  if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
-}
-
 // Download a skill file with a hard timeout and a size cap, so a hung endpoint
 // can't stall the install and a hostile/huge body can't exhaust memory. Reads the
 // body incrementally and aborts the moment it exceeds the cap.
@@ -587,13 +661,12 @@ async function downloadOnce(url: string, maxBytes: number): Promise<Buffer> {
 // reject anything that could escape the skills root before it reaches the
 // filesystem: absolute paths, backslashes, and any empty / "." / ".." path
 // segment. The "." case is the dangerous one — join(root, ".") === root, so an
-// id of "." would make uninstall(".") delete the ENTIRE skills directory.
+// id of "." would make uninstall_skill delete the ENTIRE skills directory.
 // install-skill/update-skill don't validate the id themselves, so this is the
 // single choke point.
 // True when `id` is safe to use as a path under the skills root. Rejects
 // absolute paths, backslashes, and any empty / "." / ".." segment. Exported so
-// every destructive entry point (install, uninstall, and the uninstall_skill
-// MCP tool) shares ONE definition instead of drifting copies — the "." case
+// every destructive entry point (the installer, uninstall_skill, the web UI) shares ONE definition instead of drifting copies — the "." case
 // once slipped through a duplicate validator and could delete the whole root.
 export function isSafeId(id: string): boolean {
   const segments = id.split("/");
@@ -613,7 +686,7 @@ export function isWindowsSafe(path: string): boolean {
     .some((s) => /[<>:"|?*\p{Cc}]|[. ]$/u.test(s) || /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(s));
 }
 
-function assertSafeId(id: string): void {
+export function assertSafeId(id: string): void {
   if (!isSafeId(id)) {
     throw new Error(`unsafe skill id: ${JSON.stringify(id)}`);
   }

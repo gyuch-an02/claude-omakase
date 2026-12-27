@@ -209,6 +209,26 @@ const RISKS: Record<string, Risk> = {
     does: ["It reads like an instruction to keep something from you.", "사용자에게 알리지 말라는 지시로 보이는 문장입니다."],
     prose: true,
   },
+  "package-source": {
+    warning: {
+      label: ["Unusual package source", "낯선 곳에서 패키지 받기"],
+      harm: [
+        "It may get program parts from a site that is not the usual one. Companies with their own server do this too.",
+        "평소와 다른 사이트에서 프로그램 부품을 받을 수 있습니다. 자체 서버를 쓰는 회사에서도 쓰는 방식입니다.",
+      ],
+    },
+    does: ["It names another site to get program packages from.", "프로그램 패키지를 받을 다른 사이트를 지정합니다."],
+  },
+  "git-hook": {
+    warning: {
+      label: ["Online at every commit", "커밋할 때마다 인터넷 접속"],
+      harm: [
+        "It may add a small program to your project that goes online each time you save your work with git.",
+        "git으로 작업을 저장할 때마다 인터넷에 접속하는 작은 프로그램을 프로젝트에 넣을 수 있습니다.",
+      ],
+    },
+    does: ["It sets up a program that git starts by itself and that opens a web address.", "git이 자동으로 실행하는 프로그램을 만들고, 그 프로그램이 웹 주소에 접속합니다."],
+  },
   "runs-on-load": {
     warning: {
       label: ["Starts a program at once", "열자마자 프로그램 실행"],

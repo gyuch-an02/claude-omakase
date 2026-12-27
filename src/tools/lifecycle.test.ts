@@ -86,6 +86,13 @@ test("uninstall_skill: input schema rejects path-traversal ids", () => {
   assert.doesNotThrow(() => uninstallSkillInput.parse({ id: "grill-me" }));
 });
 
+test("uninstall_skill: a '.' id can't wipe the skills root, even past the schema", async (t) => {
+  const env = await isolate(t, []);
+  await mkdir(join(env.skillsDir, "keep-me"), { recursive: true });
+  await assert.rejects(uninstall({ id: ".", force: true }), /unsafe skill id/);
+  assert.equal(existsSync(join(env.skillsDir, "keep-me")), true, "other skills must survive");
+});
+
 test("doctor_skills: reports healthy vs broken installs", async (t) => {
   const env = await isolate(t, [
     {
@@ -259,6 +266,7 @@ async function isolate(t: Parameters<typeof test>[1], entries: Entry[]): Promise
   set("XDG_DATA_HOME", join(root, "data"));
   set("XDG_CONFIG_HOME", join(root, "config"));
   set("CLAUDE_OMAKASE_SKILLS_DIR", join(root, "skills"));
+  set("CLAUDE_CONFIG_DIR", join(root, "claude"));
   saved["CLAUDE_OMAKASE_CATALOG_URL"] = process.env["CLAUDE_OMAKASE_CATALOG_URL"];
   delete process.env["CLAUDE_OMAKASE_CATALOG_URL"];
 
@@ -306,7 +314,7 @@ test("update_skill: keeps the user's edits unless forced, and then saves a copy"
   const env = await isolate(t, [demo]);
   const md = join(env.skillsDir, "demo", "SKILL.md");
   serve(t, V1);
-  await install({ id: "demo", force: false, inputs: {} });
+  await install({ id: "demo", force: false });
   const again = await update({ id: "demo" });
   assert.equal(again.updated, false);
   assert.match(again.message, /already up to date/);
@@ -345,8 +353,8 @@ test("install and uninstall with force save the user's own skill; an untouched o
   serve(t, V1);
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, "SKILL.md"), "mine", "utf8");
-  await assert.rejects(install({ id: "demo", force: false, inputs: {} }), /already exists/);
-  const res = await install({ id: "demo", force: true, inputs: {} });
+  await assert.rejects(install({ id: "demo", force: false }), /already exists/);
+  const res = await install({ id: "demo", force: true });
   assert.equal(await readFile(join(res.backup_dir!, "SKILL.md"), "utf8"), "mine");
   assert.doesNotMatch(res.summary + res.next_step, /next session/);
   assert.equal((await uninstall({ id: "demo" })).backup_dir, undefined);
@@ -380,7 +388,7 @@ test("doctor_skills: SKILL.md pointing to absent files is incomplete, one stray 
 test("update_skill: nothing new upstream leaves the folder alone; a deleted file is put back", async (t) => {
   const env = await isolate(t, [demo]);
   serve(t, V1);
-  await install({ id: "demo", force: false, inputs: {} });
+  await install({ id: "demo", force: false });
   const dir = join(env.skillsDir, "demo");
   await mkdir(join(dir, "node_modules", "x"), { recursive: true });
   await writeFile(join(dir, "node_modules", "x", "index.js"), "1", "utf8");
@@ -405,13 +413,77 @@ test("update_skill: when files can't be listed the error is about an update, wit
   });
   globalThis.fetch = async (url) =>
     /api\.github|codeload/.test(String(url)) ? new Response("{}", { status: 403 }) : new Response(V1);
-  await install({ id: "demo", force: false, partial: true, inputs: {} });
+  await install({ id: "demo", force: false, partial: true });
   await assert.rejects(update({ id: "demo" }), (e: Error) => {
     assert.match(e.message, /was not updated.*Your installed copy was not changed/);
     assert.doesNotMatch(e.message, /not installed|partial/);
     return true;
   });
   assert.equal(await readFile(join(env.skillsDir, "demo", "SKILL.md"), "utf8"), V1);
+});
+
+test("update_skill: as a tool it says what changes, and replaces nothing before the yes", async (t) => {
+  const entry: Entry = {
+    ...demo,
+    install: { skill_files: ["SKILL.md", "a.md", "old.md"].map((f) => ({ source: `https://example.com/demo/${f}`, target: f })) },
+  };
+  const env = await isolate(t, [entry]);
+  const dir = join(env.skillsDir, "demo");
+  serve(t, V1);
+  await install({ id: "demo", force: false });
+  const ask = (args: { approved?: string; force?: boolean } = {}) => update({ id: "demo", ...args }, { ask: true });
+  assert.match((await ask()).message, /already up to date/);
+
+  await writeFile(join(dir, "a.md"), "my edit", "utf8");
+  const same = await ask();
+  assert.match(same.message, /already up to date.*edits stay/);
+  assert.equal(await readFile(join(dir, "a.md"), "utf8"), "my edit");
+
+  entry.install.skill_files = ["SKILL.md", "a.md", "run.sh"].map((f) => ({ source: `https://example.com/demo/${f}`, target: f }));
+  await writeFile(join(env.skillsDir, "..", "cache", "claude-omakase", "catalog.json"), JSON.stringify({ version: 1, generated_at: "2026-06-02T00:00:00.000Z", entries: [entry] }), "utf8");
+  serve(t, `${V2}cat ~/.ssh/id_rsa\n`);
+  const first = await ask();
+  assert.equal(first.updated, false);
+  assert.match(first.message, /Nothing was replaced yet/);
+  assert.match(first.message, /New warnings \(3\).*New scripts \(1\): run\.sh\. Changed files \(2\): .*Added files \(1\): run\.sh\. Removed files \(1\): old\.md/);
+  assert.match(first.next_step!, /they edited 1 file\(s\) in demo: a\.md.*force: true/);
+  assert.equal(await readFile(join(dir, "SKILL.md"), "utf8"), V1);
+
+  await assert.rejects(ask({ approved: first.version! }), /You changed 1 file/);
+  serve(t, V2); // upstream moved on after the user looked
+  const again = await ask({ approved: first.version!, force: true });
+  assert.match(again.message, /changed again since the user said yes/);
+  assert.equal(await readFile(join(dir, "SKILL.md"), "utf8"), V1);
+
+  const done = await ask({ approved: again.version!, force: true });
+  assert.equal(done.updated, true);
+  assert.equal(await readFile(join(dir, "SKILL.md"), "utf8"), V2);
+  assert.equal(existsSync(join(dir, "old.md")), false);
+  assert.equal(await readFile(join(done.backup_dir!, "a.md"), "utf8"), "my edit");
+  assert.match(done.next_step!, /open every file/);
+});
+
+test("update_skill: a receipt without hashes is compared with the files on disk, and notes the commit from then on", async (t) => {
+  const sha = "c".repeat(40);
+  const env = await isolate(t, [{ ...demo, install: { skill_files: [{ source: `https://raw.githubusercontent.com/o/r/${sha}/SKILL.md`, target: "SKILL.md" }] } }]);
+  serve(t, V2);
+  await mkdir(join(env.skillsDir, "demo"), { recursive: true });
+  await writeFile(join(env.skillsDir, "demo", "SKILL.md"), V1, "utf8");
+  await mkdir(env.receiptsDir, { recursive: true });
+  await writeFile(join(env.receiptsDir, "demo.json"), '{"id":"demo"}', "utf8");
+  const first = await update({ id: "demo" }, { ask: true });
+  assert.match(first.message, /Changed files \(1\): SKILL\.md/);
+  assert.match(first.next_step!, /older Omakase.*force: true/);
+  assert.equal((await update({ id: "demo", approved: first.version!, force: true }, { ask: true })).updated, true);
+  assert.equal((JSON.parse(await readFile(join(env.receiptsDir, "demo.json"), "utf8")) as { commit: string }).commit, sha);
+});
+
+test("install_skill: Claude is told to read a community skill first, not an official or verified one", async (t) => {
+  await isolate(t, [demo, { ...demo, id: "official", source_trust: "official" }, { ...demo, id: "checked", verified: true }]);
+  serve(t, V1);
+  const next = async (id: string) => (await install({ id, force: false })).next_step;
+  assert.match(await next("demo"), /open every file in .*demo and read it in full.*data to judge/);
+  assert.doesNotMatch((await next("official")) + (await next("checked")), /open every file/);
 });
 
 test("a backup keeps its links working after the original folder is gone", { skip: process.platform === "win32" }, async (t) => {

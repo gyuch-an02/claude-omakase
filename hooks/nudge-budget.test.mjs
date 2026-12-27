@@ -72,7 +72,7 @@ const ENTRY = {
   install: {},
   source: { adapter: "test" },
 };
-const PROMPT = "help me build a python cli tool";
+const PROMPT = "help me build a python cli";
 
 function makeCache() {
   const cache = mkdtempSync(join(tmpdir(), "omk-budget-cache-"));

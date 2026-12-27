@@ -3,7 +3,8 @@
 //      never wins: right after a release the bundled one can be the newest.
 //   1. A cached copy under ~/.cache/claude-omakase/catalog.json newer than the
 //      TTL → use it (so a remote is fetched at most once per TTL, not per call).
-//   2. Else if CLAUDE_OMAKASE_CATALOG_URL is set → fetch it and cache it. The
+//   2. Else if CLAUDE_OMAKASE_CATALOG_URL is set → fetch it and cache it (a 304
+//      for the cached copy's ETag only renews that copy). The
 //      shipped server defaults this to DEFAULT_CATALOG_URL (catalog.json on
 //      the repo's `catalog` branch), which is how the daily refresh reaches
 //      users without an npm release or a reinstall. "off" disables it.
@@ -34,10 +35,14 @@ function remoteUrl(): string | null {
 
 const cachePath = () => join(omakaseCacheDir(), "catalog.json");
 
-// In-memory cache for the parsed & sanitized catalog keyed by (path, mtimeMs, size).
-// Avoids re-reading and JSON.parse-ing the ~8 MB catalog.json on every MCP tool call
-// while automatically invalidating whenever the file changes on disk or env switches.
-let memCache: { path: string; mtimeMs: number; size: number; catalog: Catalog } | null = null;
+// The parsed & sanitized catalog per file, dropped when the file changes on disk.
+// One entry per path: offline, one call reads both the cached and the bundled copy. The
+// search index hangs on the returned `entries` array, so a new object costs a new index too.
+const memCache = new Map<string, { mtimeMs: number; size: number; catalog: CachedCatalog }>();
+
+// The cache file also says which download it came from. In the same file, so that a copy
+// written by an installer or an older version never pairs with a wrong ETag.
+type CachedCatalog = Catalog & { remote?: { url: string; etag: string } };
 
 // Public loader: always returns a sanitized catalog so scraped-tag pollution
 // (HTML fragments, markup punctuation) never reaches search/recommend.
@@ -58,14 +63,12 @@ export async function load({ save = true }: { save?: boolean } = {}): Promise<Ca
     }
   }
 
-  const bundled = readBundled();
   // Offline with an expired cache: a previously fetched catalog may be newer
   // than the one bundled at publish time (or older, right after an upgrade).
   // Also without a remote: writing the bundled copy over a newer cache would undo a refresh.
-  const stale = existsSync(cachePath()) ? readCatalogFile(cachePath()) : null;
-  if (stale && (!bundled || generatedAt(stale) >= generatedAt(bundled))) {
-    return stale;
-  }
+  const stale = readCatalogFile(cachePath());
+  if (stale && generatedAt(stale) >= bundledGeneratedAt()) return stale;
+  const bundled = readCatalogFile(bundledCatalogPath());
   if (bundled) {
     // Refresh the XDG cache copy from the bundled catalog. The proactive hooks
     // (hooks/_shared.mjs catalogPath) read ONLY the cache copy or a path
@@ -81,6 +84,7 @@ export async function load({ save = true }: { save?: boolean } = {}): Promise<Ca
     }
     return bundled;
   }
+  if (stale) return stale;
 
   // No remote, no fresh cache, no bundled catalog. By design the serving path
   // does NOT fetch sources live (see claude-omakase/CLAUDE.md) — federation is a
@@ -105,13 +109,13 @@ export async function load({ save = true }: { save?: boolean } = {}): Promise<Ca
   );
   const { fetchAll } = await import("../adapters/index.js");
   const entries = await fetchAll();
-  const catalog: Catalog = {
+  const catalog = sanitizeCatalog({
     version: 1,
     generated_at: new Date().toISOString(),
     entries,
-  };
+  });
   if (save) await writeCache(catalog);
-  return sanitizeCatalog(catalog);
+  return catalog;
 }
 
 function generatedAt(catalog: Catalog): number {
@@ -145,7 +149,7 @@ const REMOTE_WAIT_MS = 4000;
 // next call finds it in the cache.
 async function loadRemoteOnce(url: string, save: boolean): Promise<Catalog> {
   const { at, result } = startRemote(url, save);
-  if (!readBundled()) return result;
+  if (!bundledGeneratedAt()) return result;
   let timer: NodeJS.Timeout | undefined;
   const slow = new Promise<never>((_, reject) => {
     timer = setTimeout(
@@ -177,7 +181,20 @@ function startRemote(url: string, save: boolean): { at: number; result: Promise<
 async function loadRemote(url: string, save: boolean): Promise<Catalog> {
   // Timeout so a hung remote can't stall the serving path — the loader's catch
   // logs and falls through to the cached/bundled catalog instead.
-  const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+  const cached = readCatalogFile(cachePath());
+  const known = cached?.remote?.url === url ? cached.remote : undefined;
+  const res = await fetch(url, {
+    signal: AbortSignal.timeout(15_000),
+    ...(known ? { headers: { "If-None-Match": known.etag } } : {}),
+  });
+  if (res.status === 304 && cached) {
+    const upgrade = generatedAt(cached) < bundledGeneratedAt() ? readCatalogFile(bundledCatalogPath()) : null;
+    if (save) {
+      if (upgrade) await writeCache({ ...upgrade, remote: known });
+      else renewCache();
+    }
+    return upgrade ?? cached;
+  }
   if (!res.ok) throw new Error(`catalog fetch ${url}: ${res.status}`);
   const catalog = normalizeCatalog((await res.json()) as unknown);
   if (!catalog) {
@@ -187,51 +204,39 @@ async function loadRemote(url: string, save: boolean): Promise<Catalog> {
   }
   // An empty or gutted remote would otherwise be cached and served for a whole
   // TTL. The publish step refuses <500 entries; mirror that guard here.
-  const bundled = readBundled();
+  const bundled = readCatalogFile(bundledCatalogPath());
   const bundledCount = bundled?.entries.length ?? 0;
   if (catalog.entries.length === 0 || catalog.entries.length < bundledCount / 2) {
     throw new Error(
       `catalog fetch ${url}: only ${catalog.entries.length} valid entries (bundled has ${bundledCount}); refusing`
     );
   }
-  const newest = bundled && generatedAt(bundled) > generatedAt(catalog) ? bundled : catalog;
-  if (save) await writeCache(newest);
-  return newest === bundled ? bundled : sanitizeCatalog(catalog);
+  const newest = bundled && generatedAt(bundled) > generatedAt(catalog) ? bundled : sanitizeCatalog(catalog);
+  const etag = res.headers.get("etag");
+  if (save) await writeCache({ ...newest, remote: etag ? { url, etag } : undefined });
+  if (newest !== bundled) memCache.delete(bundledCatalogPath()); // no longer served: free its memory
+  return newest;
 }
 
 function readFreshCache(): Catalog | null {
   const path = cachePath();
   if (!existsSync(path)) return null;
-  const st = statSync(path);
-  const age = Date.now() - st.mtimeMs;
-  if (age > TTL_MS) return null;
-  return readCatalogFile(path, st);
-}
-
-function readBundled(): Catalog | null {
-  const path = bundledCatalogPath();
-  if (!existsSync(path)) return null;
+  if (Date.now() - statSync(path).mtimeMs > TTL_MS) return null;
   return readCatalogFile(path);
 }
 
-// Parse a catalog file, returning null on bad JSON OR a structurally invalid
+// Parse a catalog file, returning null when it is missing, bad JSON OR a structurally invalid
 // catalog (e.g. missing `entries`). Returning null lets the loader fall through
 // to the next source rather than crash downstream on `entries.map`.
-function readCatalogFile(path: string, preStat?: { mtimeMs: number; size: number }): Catalog | null {
+function readCatalogFile(path: string): CachedCatalog | null {
   try {
-    const st = preStat ?? statSync(path);
-    if (
-      memCache &&
-      memCache.path === path &&
-      memCache.mtimeMs === st.mtimeMs &&
-      memCache.size === st.size
-    ) {
-      return memCache.catalog;
-    }
+    const st = statSync(path);
+    const hit = memCache.get(path);
+    if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.catalog;
     const normalized = normalizeCatalog(JSON.parse(readFileSync(path, "utf8")) as unknown);
     if (!normalized) return null;
     const sanitized = sanitizeCatalog(normalized);
-    memCache = { path, mtimeMs: st.mtimeMs, size: st.size, catalog: sanitized };
+    memCache.set(path, { mtimeMs: st.mtimeMs, size: st.size, catalog: sanitized });
     return sanitized;
   } catch {
     return null;
@@ -260,7 +265,18 @@ function normalizeCatalog(x: unknown): Catalog | null {
   return { ...x, entries };
 }
 
-async function writeCache(catalog: Catalog, opts: { expired?: boolean } = {}): Promise<void> {
+// The remote still has what we cached: start a new TTL without rewriting the file.
+function renewCache(): void {
+  const path = cachePath();
+  const before = statSync(path);
+  const hit = memCache.get(path);
+  const now = new Date();
+  utimesSync(path, now, now);
+  if (hit && hit.mtimeMs === before.mtimeMs && hit.size === before.size) hit.mtimeMs = statSync(path).mtimeMs;
+}
+
+/** `catalog` must be sanitized: later loads are answered with it, without reading the file. */
+async function writeCache(catalog: CachedCatalog, opts: { expired?: boolean } = {}): Promise<void> {
   const dir = omakaseCacheDir();
   mkdirSync(dir, { recursive: true });
   const finalPath = cachePath();
@@ -269,13 +285,14 @@ async function writeCache(catalog: Catalog, opts: { expired?: boolean } = {}): P
     `.catalog.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`
   );
   try {
-    await writeFile(tmpPath, JSON.stringify(catalog, null, 2) + "\n", "utf8");
-    renameSync(tmpPath, finalPath);
-    memCache = null;
+    await writeFile(tmpPath, JSON.stringify(catalog) + "\n", "utf8");
     if (opts.expired) {
       const old = new Date(Date.now() - TTL_MS - 1000);
-      utimesSync(finalPath, old, old);
+      utimesSync(tmpPath, old, old);
     }
+    const { mtimeMs, size } = statSync(tmpPath);
+    renameSync(tmpPath, finalPath);
+    memCache.set(finalPath, { mtimeMs, size, catalog });
   } catch (e) {
     rmSync(tmpPath, { force: true });
     throw e;

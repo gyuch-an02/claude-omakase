@@ -31,7 +31,7 @@ First-time adapter contributors should start with `docs/contributor-quickstart.m
 
 ## 3. Add or refine a `profiles/*.json` role default
 
-Role profiles help `recommend_skills` pick useful defaults for a user's work style. Add one JSON file per role or refine an existing one.
+Role profiles help `recommend_skills` pick useful defaults for a user's work style. Add one JSON file per role, plus its entry in `WORK` in `src/role-picks.ts`, or refine an existing one.
 
 Each profile PR should include:
 
@@ -63,10 +63,9 @@ npm run lint
 npm run typecheck
 npm run build
 npm test
-npm run build:catalog
 ```
 
-CI runs the same on every PR. Don't skip `npm run typecheck`: `npm test` runs through tsx, which strips types without checking them, and the repo has `noUncheckedIndexedAccess` on (so `match[1]` is `string | undefined`).
+CI runs the same on every PR, on Windows, macOS and Linux. For an adapter, also run `npm run build:catalog -- --adapter <source-name>` (all adapters together take about half an hour). Don't skip `npm run typecheck`: `npm test` runs through tsx, which strips types without checking them, and the repo has `noUncheckedIndexedAccess` on (so `match[1]` is `string | undefined`).
 
 Notes from the first contributor timing pass:
 

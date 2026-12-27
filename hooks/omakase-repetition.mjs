@@ -339,13 +339,9 @@ function loadState(file) {
       // edit signature -> last session id that counted it (per-session dedupe);
       // series signature -> file names already counted.
       editSessions: cleanMap(s.editSessions, (v) => typeof v === "string" || Array.isArray(v)),
-      lastRepetitionAt: Number(s.lastRepetitionAt) || 0,
-      lastPattern: Array.isArray(s.lastPattern) ? s.lastPattern : undefined,
     };
   } catch {
-    return {
-      events: cleanMap(), seq: [], nudged: [], editSessions: cleanMap(), lastRepetitionAt: 0,
-    };
+    return { events: cleanMap(), seq: [], nudged: [], editSessions: cleanMap() };
   }
 }
 
@@ -459,13 +455,6 @@ function main() {
       key = `cmd:${sig}`;
       payload = { kind: "single", pattern: [sig], reps: count(sig) };
     }
-  }
-
-  // Record repetition signal so UserPromptSubmit can relax its quality floor
-  // while the user is actively repeating a workflow.
-  if (payload) {
-    state.lastRepetitionAt = now;
-    state.lastPattern = payload.pattern;
   }
 
   // Catalog gate: only commit to a nudge if there's a catalog to search. When

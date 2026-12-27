@@ -10,66 +10,25 @@ import { compactLine } from "../catalog/render.js";
 import { zodToJsonSchema } from "../server.js";
 import type { Entry } from "../types.js";
 
-test("find_skill: empty catalog returns zero matches without throwing", async (t) => {
-  const cacheDir = await mkdtemp(join(tmpdir(), "omakase-cache-"));
-  const originalCache = process.env["XDG_CACHE_HOME"];
-  const originalRemote = process.env["CLAUDE_OMAKASE_CATALOG_URL"];
-  t.after(() => {
-    if (originalRemote === undefined) {
-      delete process.env["CLAUDE_OMAKASE_CATALOG_URL"];
-    } else {
-      process.env["CLAUDE_OMAKASE_CATALOG_URL"] = originalRemote;
-    }
-  });
-
-  process.env["XDG_CACHE_HOME"] = cacheDir;
-  delete process.env["CLAUDE_OMAKASE_CATALOG_URL"];
-  await writeFile(
-    join(cacheDir, "claude-omakase", "catalog.json"),
-    JSON.stringify({
-      version: 1,
-      generated_at: "2026-05-27T00:00:00.000Z",
-      entries: [],
-    }),
-    "utf8"
-  ).catch(async (e) => {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-    await import("node:fs").then(({ mkdirSync }) =>
-      mkdirSync(join(cacheDir, "claude-omakase"), { recursive: true })
-    );
-    await writeFile(
-      join(cacheDir, "claude-omakase", "catalog.json"),
-      JSON.stringify({
-        version: 1,
-        generated_at: "2026-05-27T00:00:00.000Z",
-        entries: [],
-      }),
-      "utf8"
-    );
-  });
-
-  try {
+test("find_skill: empty catalog returns zero matches without throwing", async () => {
+  await withCatalog([], async () => {
     const result = await handle({ task_description: "anything", limit: 5 });
 
     assert.deepEqual(result.matches, []);
     assert.equal(result.total_in_catalog, 0);
-  } finally {
-    if (originalCache === undefined) {
-      delete process.env["XDG_CACHE_HOME"];
-    } else {
-      process.env["XDG_CACHE_HOME"] = originalCache;
-    }
-    await rm(cacheDir, { recursive: true, force: true });
-  }
+  });
 });
 
 async function withCatalog<T>(entries: object[], fn: () => Promise<T>): Promise<T> {
   const cacheDir = await mkdtemp(join(tmpdir(), "omakase-cache-"));
   const home = await mkdtemp(join(tmpdir(), "omakase-home-"));
-  const saved = { c: process.env["XDG_CACHE_HOME"], u: process.env["CLAUDE_OMAKASE_CATALOG_URL"], h: process.env["HOME"], d: process.env["XDG_DATA_HOME"] };
+  const saved = { c: process.env["XDG_CACHE_HOME"], u: process.env["CLAUDE_OMAKASE_CATALOG_URL"], h: process.env["HOME"], up: process.env["USERPROFILE"], d: process.env["XDG_DATA_HOME"], cc: process.env["CLAUDE_CONFIG_DIR"], sd: process.env["CLAUDE_OMAKASE_SKILLS_DIR"] };
   process.env["XDG_CACHE_HOME"] = cacheDir;
   process.env["HOME"] = home;
+  process.env["USERPROFILE"] = home;
   process.env["XDG_DATA_HOME"] = join(home, "data"); // the block list lives here
+  process.env["CLAUDE_CONFIG_DIR"] = home; // installed plugins
+  process.env["CLAUDE_OMAKASE_SKILLS_DIR"] = join(home, "skills");
   delete process.env["CLAUDE_OMAKASE_CATALOG_URL"];
   await mkdir(join(cacheDir, "claude-omakase"), { recursive: true });
   await writeFile(
@@ -80,7 +39,7 @@ async function withCatalog<T>(entries: object[], fn: () => Promise<T>): Promise<
   try {
     return await fn();
   } finally {
-    for (const [k, v] of [["XDG_CACHE_HOME", saved.c], ["CLAUDE_OMAKASE_CATALOG_URL", saved.u], ["HOME", saved.h], ["XDG_DATA_HOME", saved.d]] as const) {
+    for (const [k, v] of [["XDG_CACHE_HOME", saved.c], ["CLAUDE_OMAKASE_CATALOG_URL", saved.u], ["HOME", saved.h], ["USERPROFILE", saved.up], ["XDG_DATA_HOME", saved.d], ["CLAUDE_CONFIG_DIR", saved.cc], ["CLAUDE_OMAKASE_SKILLS_DIR", saved.sd]] as const) {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Catalog health report — measures supply-chain freshness, adapter concentration,
- * EN/KO enrichment coverage, proactive-eligible funnel, and optional live URL
+ * EN/KO enrichment coverage, how many skills the prompt hook may offer, and optional live URL
  * sample installability.
  *
  * Usage:
@@ -14,7 +14,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isProactiveQuality, PROACTIVE_DEFAULTS } from "../hooks/retrieval.mjs";
+import { trustedEntries } from "../hooks/_shared.mjs";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HANGUL_RE = /[가-힣]/;
@@ -32,11 +32,10 @@ export function computeCatalogHealth(catalog, { now = Date.now() } = {}) {
   const total = entries.length;
 
   let verified = 0;
-  let proactiveStandard = 0;
-  let proactiveRelaxed = 0;
+  const offerable = new Set(trustedEntries(entries).map((e) => e.id));
   let withSearchTerms = 0;
   let withKoreanTerms = 0;
-  let proactiveWithKorean = 0;
+  let offerableWithKorean = 0;
   let stale30dTotal = 0;
   let stale90dTotal = 0;
 
@@ -44,17 +43,13 @@ export function computeCatalogHealth(catalog, { now = Date.now() } = {}) {
 
   for (const e of entries) {
     if (e.verified) verified++;
-    const isStd = isProactiveQuality(e, PROACTIVE_DEFAULTS, { relaxed: false });
-    const isRel = isProactiveQuality(e, PROACTIVE_DEFAULTS, { relaxed: true });
-    if (isStd) proactiveStandard++;
-    if (isRel) proactiveRelaxed++;
 
     const terms = Array.isArray(e.search_terms) ? e.search_terms : [];
     if (terms.length > 0) withSearchTerms++;
     const hasKo = terms.some((t) => HANGUL_RE.test(String(t)));
     if (hasKo) {
       withKoreanTerms++;
-      if (isStd) proactiveWithKorean++;
+      if (offerable.has(e.id)) offerableWithKorean++;
     }
 
     const adapter = String(e.source?.adapter || "unknown");
@@ -104,10 +99,8 @@ export function computeCatalogHealth(catalog, { now = Date.now() } = {}) {
     totals: {
       searchable: total,
       verified,
-      proactive_standard: proactiveStandard,
-      proactive_standard_pct: pct(proactiveStandard, total),
-      proactive_relaxed: proactiveRelaxed,
-      proactive_relaxed_pct: pct(proactiveRelaxed, total),
+      offerable: offerable.size,
+      offerable_pct: pct(offerable.size, total),
     },
     freshness: {
       stale_30d: stale30dTotal,
@@ -120,15 +113,15 @@ export function computeCatalogHealth(catalog, { now = Date.now() } = {}) {
       with_search_terms_pct: pct(withSearchTerms, total),
       with_korean_terms: withKoreanTerms,
       with_korean_terms_pct: pct(withKoreanTerms, total),
-      proactive_with_korean: proactiveWithKorean,
-      proactive_with_korean_pct: pct(proactiveWithKorean, proactiveStandard),
+      offerable_with_korean: offerableWithKorean,
+      offerable_with_korean_pct: pct(offerableWithKorean, offerable.size),
     },
     by_adapter: byAdapter,
   };
 }
 
 /**
- * Deterministically sample N entries (stratified: verified + top proactive +
+ * Deterministically sample N entries (stratified: verified +
  * evenly spaced across remaining entries) and probe their primary SKILL.md URL.
  */
 export async function probeSampleInstallability(entries, sampleSize, fetchImpl = globalThis.fetch) {
@@ -183,11 +176,10 @@ function formatReport(report) {
     `Catalog Health Report (generated_at: ${report.generated_at ?? "unknown"})`,
     `  Searchable entries:    ${report.totals.searchable}`,
     `  Human-verified:        ${report.totals.verified}`,
-    `  Proactive (standard):  ${report.totals.proactive_standard} (${report.totals.proactive_standard_pct}%)`,
-    `  Proactive (relaxed):   ${report.totals.proactive_relaxed} (${report.totals.proactive_relaxed_pct}%)`,
+    `  Offerable by the hook: ${report.totals.offerable} (${report.totals.offerable_pct}%)`,
     `  Stale (>30d / >90d):   ${report.freshness.stale_30d} (${report.freshness.stale_30d_pct}%) / ${report.freshness.stale_90d} (${report.freshness.stale_90d_pct}%)`,
     `  Enriched (any / KO):   ${report.enrichment.with_search_terms} (${report.enrichment.with_search_terms_pct}%) / ${report.enrichment.with_korean_terms} (${report.enrichment.with_korean_terms_pct}%)`,
-    `  Proactive with KO:     ${report.enrichment.proactive_with_korean}/${report.totals.proactive_standard} (${report.enrichment.proactive_with_korean_pct}%)`,
+    `  Offerable with KO:     ${report.enrichment.offerable_with_korean}/${report.totals.offerable} (${report.enrichment.offerable_with_korean_pct}%)`,
     "",
     "By adapter:",
   ];

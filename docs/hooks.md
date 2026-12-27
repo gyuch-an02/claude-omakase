@@ -15,6 +15,19 @@ The [README](../README.md#proactive-hooks) describes the three hooks. This page 
 
 `OMAKASE_NUDGES_PER_SESSION=0` turns every nudge off (useful for bot or scheduled sessions); `=1` brings back the old single shared budget, where the first nudge of any kind wins. A per-kind value of `0` turns off just that kind. There is no daily cap unless you set one (`OMAKASE_NUDGES_PER_DAY`, a rolling 24 h cap over all kinds). Measure it on your own history with `node scripts/eval-suggest.mjs` (replays `~/.claude/history.jsonl` locally and prints what would have fired; `--table` compares the old shared budget with the per-kind one, with and without onboarding replayed; `--table-day` compares per-session caps 1–3 with and without a 3/day cap).
 
+**What the prompt hook offers.** It reads your message once, on your machine, without a model, and stays silent unless you ask for a piece of work that a trusted skill does, such as "review this contract" or "이 데이터로 그래프 그려줘". Trusted means a role pick (`profiles/`), a human-verified skill, or a skill from Anthropic's own `skills` and `knowledge-work-plugins` repositories; installs and stars do not count. The message must hold a request, and the thing the skill works on must be its object. For role picks the thing may also have been said before: "A supplier sent us an NDA. Can you go through it?" Questions, code edits ("fix", "rename", "바꿔줘") and sentences with code words in them do not count.
+
+Claude does your request first and then asks. Nothing is installed without your yes. A skill you already have, under any publisher's name, is not offered.
+
+Measured on [labelled prompts](../evals/offers/prompts.json) in English and Korean, each as a new user (`node evals/offers/eval-offers.mjs --split blind`). The 136 blind prompts were written by a model that saw neither the rule nor the catalog, labelled before the run by another that saw only the list of trusted skills, and run once after the rule was frozen:
+
+| | Fitting skill offered | Offers that fit | Offers where silence was right |
+|---|---|---|---|
+| 277 tuning prompts | 62 of 116 | 62 of 67 | 4 of 161 |
+| 136 blind prompts | 19 of 66 | 19 of 21 | 0 of 70 |
+
+So it misses about seven of ten chances, and about one offer in ten does not fit. With 21 offers that last number is rough. The two wrong ones: a PDF skill for "go through the pdf and draft the review" of a manuscript, and a colour-theme skill for a landing page.
+
 **What counts as repetition.** Three times within 14 days, any of these:
 
 - the same shell command, or the same chain of commands
@@ -23,7 +36,7 @@ The [README](../README.md#proactive-hooks) describes the three hooks. This page 
 
 Code files and repeated similar requests in chat are not counted. Saying "I keep doing this by hand" once is enough; the prompt hook handles that.
 
-Tunable via env vars: `OMAKASE_SUGGEST_PER_SESSION` (default 1), `OMAKASE_REPETITION_PER_SESSION` (default 1), `OMAKASE_NUDGES_PER_SESSION` (default 3 over all kinds; 0 = off) and `OMAKASE_NUDGES_PER_DAY` (default unset = no daily cap; a number turns on a rolling 24 h cap) for the nudge budget; `OMAKASE_SESSION_COOLDOWN_HOURS` (default 24), `OMAKASE_REPETITION_THRESHOLD` (default 3), `OMAKASE_REPETITION_WINDOW_DAYS` (default 14), `OMAKASE_SUGGEST_MIN_INSTALLS` (default 1000), `OMAKASE_SUGGEST_MIN_STARS` (default 200), `OMAKASE_SUGGEST_REPEAT_DAYS` (default 30). All are local-only — no network, no telemetry.
+Tunable via env vars: `OMAKASE_SUGGEST_PER_SESSION` (default 1), `OMAKASE_REPETITION_PER_SESSION` (default 1), `OMAKASE_NUDGES_PER_SESSION` (default 3 over all kinds; 0 = off) and `OMAKASE_NUDGES_PER_DAY` (default unset = no daily cap; a number turns on a rolling 24 h cap) for the nudge budget; `OMAKASE_SESSION_COOLDOWN_HOURS` (default 24), `OMAKASE_REPETITION_THRESHOLD` (default 3), `OMAKASE_REPETITION_WINDOW_DAYS` (default 14), `OMAKASE_SUGGEST_REPEAT_DAYS` (default 30). All are local-only — no network, no telemetry.
 
 ## Measuring it
 

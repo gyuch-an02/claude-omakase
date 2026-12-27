@@ -54,18 +54,9 @@ function ctxOf(stdout) {
   return JSON.parse(stdout.trim()).hookSpecificOutput.additionalContext;
 }
 
-// A popular, credible, unverified skill — what a skills.sh entry looks like.
-const POPULAR = {
-  ...ENTRY,
-  id: "acme-skills-pdf-forms",
-  name: "pdf-forms",
-  description: "Fill and extract PDF forms.",
-  tags: ["skills-sh"],
-  verified: false,
-  installs: 50_000,
-  stars: 4_000,
-};
-const PROMPT = "help me build a python cli tool";
+const PDF = { ...ENTRY, id: "acme-skills-pdf-forms", name: "pdf-forms", description: "Fill and extract PDF forms.", tags: [] };
+const PDF_PROMPT = "extract these pdf forms for me";
+const PROMPT = "help me build a python cli";
 const fires = (res) => res.stdout.trim() !== "";
 
 test("a prompt naming a verified catalog skill nudges with id and WHY", () => {
@@ -115,66 +106,24 @@ test("a whole synonym phrase in the prompt qualifies (Korean prompt, English ski
   assert.match(ctxOf(res.stdout), /email-draft/);
 });
 
-test("quality floor: unverified needs installs AND a credible repo", () => {
-  const prompt = "fill out these pdf forms for me";
-  const ok = run(prompt, { home: freshHome(), cache: makeCache([POPULAR]) });
-  assert.match(ctxOf(ok.stdout), /50,000 installs/);
-
-  const nobody = { ...POPULAR, installs: 3 };
-  const botted = { ...POPULAR, installs: 1_000_000, stars: 39 };
-  const unknown = { ...POPULAR, installs: undefined, stars: 300_000 }; // repo stars only
-  for (const e of [nobody, botted, unknown]) {
-    assert.equal(fires(run(prompt, { home: freshHome(), cache: makeCache([e]) })), false);
-  }
-  // An upstream "official" badge is their claim, not our audit — no shortcut.
-  const official = { ...botted, source_trust: "official" };
-  assert.equal(fires(run(prompt, { home: freshHome(), cache: makeCache([official]) })), false);
+test("popularity is not trust: an unverified skill is never offered, however widely installed", () => {
+  const popular = { ...PDF, verified: false, installs: 1_000_000, stars: 300_000, source_trust: "official" };
+  const ask = (e) => fires(run(PDF_PROMPT, { home: freshHome(), cache: makeCache([e]) }));
+  assert.equal(ask(popular), false);
+  assert.equal(ask(PDF), true, "control: verified");
 });
 
-test("quality floor: relaxes to 100 installs / 50 stars on multi-word distinctive phrase match", () => {
-  const nicheSkill = {
-    ...ENTRY,
-    id: "db-migrate",
-    name: "db-migrate",
-    description: "Database migration assistant.",
-    verified: false,
-    installs: 150,
-    stars: 60,
-    search_terms: ["database schema migration"],
-  };
-  const hit = run("help me with database schema migration please", {
-    home: freshHome(),
-    cache: makeCache([nicheSkill]),
-  });
-  assert.match(ctxOf(hit.stdout), /db-migrate/);
-
-  // Without a distinctive phrase or repetition context, named match alone stays blocked below 1000 installs
-  const noPhrase = run("help me with db migrate assistant please", {
-    home: freshHome(),
-    cache: makeCache([nicheSkill]),
-  });
-  assert.equal(fires(noPhrase), false);
-
-  // When PostToolUse recently detected repetition, relaxed named match IS allowed
-  const repHome = freshHome();
-  mkdirSync(join(repHome, ".claude", "omakase-state"), { recursive: true });
-  writeFileSync(
-    join(repHome, ".claude", "omakase-state", "repetition.json"),
-    JSON.stringify({ events: {}, seq: [], nudged: [], lastRepetitionAt: Date.now() })
-  );
-  const withRep = run("help me with db migrate assistant please", {
-    home: repHome,
-    cache: makeCache([nicheSkill]),
-  });
-  assert.match(ctxOf(withRep.stdout), /db-migrate/);
-
-  // Still blocked if below absolute floor (e.g. 30 installs / 10 stars)
-  const tooLow = { ...nicheSkill, installs: 30, stars: 10 };
-  const miss = run("help me with database schema migration please", {
-    home: freshHome(),
-    cache: makeCache([tooLow]),
-  });
-  assert.equal(fires(miss), false);
+test("a chatty prompt: the request points back to what was said before, or names its last word", () => {
+  const cache = makeCache([CONTRACT]); // a role pick
+  for (const [p, want] of [
+    ["A supplier sent over their contract and our lawyer is away. Could you review it by Friday?", true],
+    ["거래처에서 용역계약서를 보냈어요. 이거 검토해주세요", true],
+    ["we changed the contract type in the api, review it", false],
+    ["계약서 페이지에서 에러가 나는데 이거 좀 봐줘", false],
+    ["I signed the contract yesterday. Write me a haiku about it", false],
+  ]) {
+    assert.equal(fires(run(p, { home: freshHome(), cache })), want, p);
+  }
 });
 
 test("usage tracking uses word boundaries and PostToolUse captures Skill/Read invocations", async () => {
@@ -211,9 +160,9 @@ test("usage tracking uses word boundaries and PostToolUse captures Skill/Read in
 
 test("at most one nudge per session, even for a different skill", () => {
   const home = freshHome();
-  const cache = makeCache([ENTRY, POPULAR]);
+  const cache = makeCache([ENTRY, PDF]);
   assert.equal(fires(run(PROMPT, { home, cache })), true);
-  assert.equal(fires(run("fill out these pdf forms for me", { home, cache })), false);
+  assert.equal(fires(run(PDF_PROMPT, { home, cache })), false);
 });
 
 test("a skill already shown is not shown again in a later session", () => {
@@ -242,7 +191,7 @@ test("no daily cap by default: every new session gets its one nudge", () => {
   const home = freshHome();
   const cache = makeCache(fourSkills());
   const env = { OMAKASE_NUDGES_PER_DAY: "" }; // blank = unset, not "0"
-  const ask = (w, sessionId) => fires(run(`please use the ${w} helper now`, { home, cache, sessionId, env }));
+  const ask = (w, sessionId) => fires(run(`please prepare the ${w} helper now`, { home, cache, sessionId, env }));
   for (const [i, w] of ["alpha", "bravo", "delta", "gamma"].entries()) {
     assert.equal(ask(w, `s${i}`), true, `session ${i + 1} still gets a nudge`);
   }
@@ -253,7 +202,7 @@ test("OMAKASE_NUDGES_PER_DAY re-enables a rolling daily cap", () => {
   const home = freshHome();
   const cache = makeCache(fourSkills());
   const env = { OMAKASE_NUDGES_PER_DAY: "2" };
-  const ask = (w, sessionId) => fires(run(`please use the ${w} helper now`, { home, cache, sessionId, env }));
+  const ask = (w, sessionId) => fires(run(`please prepare the ${w} helper now`, { home, cache, sessionId, env }));
   assert.equal(ask("alpha", "s1"), true);
   assert.equal(ask("bravo", "s2"), true);
   assert.equal(ask("delta", "s3"), false, "third session is over the daily budget");
@@ -277,7 +226,7 @@ test("an installed skill is never suggested — by id, by symlink, or by plain n
   const byName = freshHome();
   mkdirSync(join(byName, ".claude", "skills", "pdf-forms"), { recursive: true });
   assert.equal(
-    fires(run("fill out these pdf forms for me", { home: byName, cache: makeCache([POPULAR]) })),
+    fires(run(PDF_PROMPT, { home: byName, cache: makeCache([PDF]) })),
     false
   );
 });
@@ -291,7 +240,7 @@ test("a skill that ships inside an installed plugin counts as installed", () => 
     JSON.stringify({ version: 2, plugins: { "p@m": [{ installPath }] } })
   );
   assert.equal(
-    fires(run("fill out these pdf forms for me", { home, cache: makeCache([POPULAR]) })),
+    fires(run(PDF_PROMPT, { home, cache: makeCache([PDF]) })),
     false
   );
 });
@@ -341,58 +290,86 @@ test("malformed stdin exits cleanly without output", () => {
   assert.equal(res.stdout.trim(), "");
 });
 
-test("compact hook index caches proactive entries and invalidates when catalog.json changes", () => {
+test("compact hook index caches trusted entries and invalidates when catalog.json changes", () => {
   const home = freshHome();
   const cache = makeCache([ENTRY]);
   // First run builds catalog-hook-index.json and suggests ENTRY.
   assert.equal(fires(run(PROMPT, { home, cache, sessionId: "s-idx-1" })), true);
   const idxPath = join(home, ".claude", "omakase-state", "catalog-hook-index.json");
   const idx1 = JSON.parse(readFileSync(idxPath, "utf8"));
-  assert.equal(idx1.proactive.length, 1);
-  assert.equal(idx1.proactive[0].id, "python-cli");
+  assert.equal(idx1.trusted.length, 1);
+  assert.equal(idx1.trusted[0].id, "python-cli");
 
   // Update catalog.json with a second verified entry; size changes so index must rebuild.
   writeFileSync(
     join(cache, "claude-omakase", "catalog.json"),
-    JSON.stringify({ entries: [ENTRY, POPULAR] })
+    JSON.stringify({ entries: [ENTRY, PDF] })
   );
   assert.equal(
-    fires(run("fill out these pdf forms for me", { home, cache, sessionId: "s-idx-2" })),
+    fires(run(PDF_PROMPT, { home, cache, sessionId: "s-idx-2" })),
     true
   );
   const idx2 = JSON.parse(readFileSync(idxPath, "utf8"));
-  assert.equal(idx2.proactive.length, 2);
+  assert.equal(idx2.trusted.length, 2);
 });
 
-test("fast rank() matches full buildIndex() + scoreEntryAt() bit-for-bit", async () => {
-  const { rank, buildIndex, scoreEntryAt, tokenize } = await import("./retrieval.mjs");
-  const corpus = [
-    ENTRY,
-    POPULAR,
-    {
-      id: "pptx-deck",
-      name: "pptx",
-      description: "Build PowerPoint slide decks",
-      tags: ["slides"],
-      search_terms: ["파워포인트", "프레젠테이션"],
-      verified: false,
-      installs: 2000,
-      stars: 500,
-    },
-  ];
-  for (const query of ["python cli subcommand", "pdf forms", "파워포인트 슬라이드", "unmatched xyz"]) {
-    const fast = rank(corpus, query);
-    const tokens = tokenize(query);
-    const idx = buildIndex(corpus);
-    const full = [];
-    for (let i = 0; i < corpus.length; i++) {
-      const { score, reasons } = scoreEntryAt(i, tokens, idx);
-      if (score > 0) full.push({ entry: corpus[i], score, reasons });
-    }
-    full.sort((a, b) => b.score - a.score || String(a.entry.id).localeCompare(String(b.entry.id)));
-    assert.deepEqual(
-      fast.map((r) => ({ id: r.entry.id, score: r.score, reasons: r.reasons })),
-      full.map((r) => ({ id: r.entry.id, score: r.score, reasons: r.reasons }))
-    );
+// What a skill of Anthropic's work collection looks like: no installs, no audit.
+const CONTRACT = {
+  ...ENTRY,
+  id: "anthropics-knowledge-work-plugins-legal-skills-review-contract", // a role pick in profiles/legal.json
+  name: "review-contract",
+  description: "Review a contract against your playbook.",
+  tags: ["legal"],
+  verified: false,
+  search_terms: ["contract review"],
+  source: { adapter: "anthropic-repos", origin: "https://github.com/anthropics/knowledge-work-plugins/blob/main/legal/skills/review-contract/SKILL.md" },
+};
+
+test("a plain work request offers a trusted skill, after the work and only with a yes", () => {
+  const cache = makeCache([CONTRACT]);
+  for (const p of ["Review this contract and tell me what to push back on", "계약서 검토해줘"]) {
+    const ctx = ctxOf(run(p, { home: freshHome(), cache }).stdout);
+    assert.match(ctx, /review-contract/, p);
+    assert.match(ctx, /Do the request first/);
+    assert.match(ctx, /omakase\.offer_skill/);
+    assert.match(ctx, /only after a yes/);
+    assert.doesNotMatch(ctx, /\b0 installs/);
   }
+  const home = freshHome();
+  assert.equal(fires(run("계약서 검토해줘", { home, cache })), true);
+  assert.equal(fires(run("Review this contract please", { home, cache })), false, "one offer per session");
+});
+
+test("the same words in a question, a code edit or an aside stay silent", () => {
+  const cache = makeCache([CONTRACT]);
+  for (const p of [
+    "What should I look for in a contract review?",
+    "rename the contract review class to ContractReview",
+    "Review the contract component for unused props",
+    "Write an email about the contract review",
+    "계약서 검토 페이지 버튼 색 바꿔줘",
+    "계약서 검토는 보통 누가 해?",
+    "이 컴포넌트에 맞게 계약서 검토해줘",
+  ]) {
+    assert.equal(fires(run(p, { home: freshHome(), cache })), false, p);
+  }
+});
+
+test("an unaudited skill needs a source we chose: an official badge alone is not enough", () => {
+  const other = { ...CONTRACT, id: "acme-review-contract", source_trust: "official", source: { adapter: "skills-sh", origin: "https://github.com/acme/skills" } };
+  const ask = (e) => fires(run("Review this contract please", { home: freshHome(), cache: makeCache([e]) }));
+  assert.equal(ask(other), false);
+  assert.equal(ask({ ...other, source: CONTRACT.source }), true, "control: Anthropic's own repository");
+});
+
+test("a twin of an installed skill is not offered", () => {
+  const cache = makeCache([CONTRACT]);
+  for (const name of ["contract-review", "acme-legal-skills-review-contract", "review-contract-pro"]) {
+    const home = freshHome();
+    mkdirSync(join(home, ".claude", "skills", name), { recursive: true });
+    assert.equal(fires(run("Review this contract please", { home, cache })), false, name);
+  }
+  const home = freshHome();
+  mkdirSync(join(home, ".claude", "skills", "code-review"), { recursive: true });
+  assert.equal(fires(run("Review this contract please", { home, cache })), true, "control: another skill");
 });

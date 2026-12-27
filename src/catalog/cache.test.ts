@@ -288,3 +288,65 @@ test("load: a published or cached catalog older than the bundled one never wins;
     await rm(cacheDir, { recursive: true, force: true });
   }
 });
+
+test("load: the parsed catalog is reused offline, after a refresh and after a 304", async () => {
+  const cacheDir = await mkdtemp(join(tmpdir(), "omakase-cache-"));
+  const saved = { x: process.env["XDG_CACHE_HOME"], u: process.env["CLAUDE_OMAKASE_CATALOG_URL"], f: globalThis.fetch, e: console.error };
+  console.error = () => {};
+  process.env["XDG_CACHE_HOME"] = cacheDir;
+  process.env["CLAUDE_OMAKASE_CATALOG_URL"] = "https://example.invalid/reuse.json";
+  const path = join(cacheDir, "claude-omakase", "catalog.json");
+  const expire = () => utimes(path, new Date(0), new Date(0));
+  try {
+    globalThis.fetch = async () => {
+      throw new TypeError("network failure");
+    };
+    // ok(a === b): a failing equal() would print both catalogs.
+    const offline = await load();
+    assert.ok((await load()) === offline, "second offline call");
+    assert.ok((await load()) === offline, "third offline call");
+
+    // A new object per call would also rebuild the search index, which hangs on `entries`.
+    process.env["CLAUDE_OMAKASE_CATALOG_URL"] = "https://example.invalid/etag.json";
+    const [first, ...rest] = fullEntries() as { tags: string[] }[];
+    const entries = [{ ...first!, tags: ["<a", "good-tag"] }, ...rest];
+    const sent: (string | null)[] = [];
+    let generated_at = "2099-01-01T00:00:00.000Z";
+    globalThis.fetch = async (_url, init) => {
+      const known = new Headers(init?.headers).get("if-none-match");
+      sent.push(known);
+      if (known) return new Response(null, { status: 304 });
+      return new Response(JSON.stringify({ version: 1, generated_at, entries }), { headers: { etag: 'W/"one"' } });
+    };
+    const fresh = await load();
+    assert.deepEqual(fresh.entries[0]!.tags, ["good-tag"]);
+    assert.ok((await load()).entries === fresh.entries, "from the cache file just written");
+    await expire();
+    await load(); // reads the file again: its date changed
+    const renewed = await load();
+    assert.deepEqual(sent, [null, 'W/"one"'], "one download, then one conditional request");
+    assert.deepEqual(renewed.entries[0]!.tags, ["good-tag"]);
+    assert.ok((await load()).entries === renewed.entries, "after the 304");
+
+    // Upgraded to a version whose bundled catalog is newer than an unchanged remote.
+    generated_at = "2020-01-01T00:00:00.000Z";
+    await writeFile(path, JSON.stringify({ version: 1, generated_at, entries, remote: { url: "https://example.invalid/etag.json", etag: 'W/"one"' } }));
+    assert.equal((await load()).generated_at, offline.generated_at);
+    assert.equal((await load()).generated_at, offline.generated_at);
+    assert.equal(sent.length, 3, "asked once");
+
+    // Another address: its ETag is not the one we know.
+    process.env["CLAUDE_OMAKASE_CATALOG_URL"] = "https://example.invalid/moved.json";
+    await expire();
+    await load();
+    assert.equal(sent.at(-1), null);
+  } finally {
+    globalThis.fetch = saved.f;
+    console.error = saved.e;
+    if (saved.x === undefined) delete process.env["XDG_CACHE_HOME"];
+    else process.env["XDG_CACHE_HOME"] = saved.x;
+    if (saved.u === undefined) delete process.env["CLAUDE_OMAKASE_CATALOG_URL"];
+    else process.env["CLAUDE_OMAKASE_CATALOG_URL"] = saved.u;
+    await rm(cacheDir, { recursive: true, force: true });
+  }
+});
