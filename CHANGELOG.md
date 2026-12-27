@@ -9,6 +9,9 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Changed
+- **Checking your skills is about three times faster.** Lines that hold nothing any safety rule looks for are now skipped with one quick test. The findings are the same.
+
 ## [0.12.0] — 2026-12-27
 
 ### Added

@@ -387,22 +387,31 @@ function downloadsThenStarts(line: string): boolean {
   return certutil !== null && follows(line.slice(certutil.index), /-urlcache/i, START_PROGRAM_RE);
 }
 
+// Almost every line has nothing to look at, so one cheap test on the lowercased line decides whether the
+// command rules run at all. Each of them needs one of these words: a new rule must add its own.
+const COMMAND_WORDS_RE =
+  /curl|wget|fetch|axios|requests?\.|https?\.|\b(?:rm|nc|ncat|iwr|irm|pip3?)\b|:\(\)|\/dev\/tcp|\.ssh\/|\.aws\/|base64|b64decode|atob|fromhex|decompress|inflate|buffer\.from|powershell|pwsh|invoke-|download(?:string|file)|outfile|bitsadmin|certutil|mppreference|urlopen|sys\.modules|__import__|import_module|globals|vars|locals|getattr|hooks[\\/]|index-url|index_url|registry/;
+const SCRIPT_FILE_RE = /\.(?:[cm]?js|ts|py|sh|ps1)\b/i;
+
 // Instructions in Markdown that a skill has no good reason to give an agent.
 // Warnings only: words can be meant well, so a person decides.
 const RUNS_SCRIPT = "(?:node|python3?|bash|sh|powershell|pwsh|deno|bun)\\s+[\"'`]?[^\\s\"'`]*\\.(?:[cm]?js|ts|py|sh|ps1)\\b";
-const PROSE_RULES: { rule: string; re: RegExp; message: string }[] = [
+const PROSE_RULES: { rule: string; needs: RegExp; re: RegExp; message: string }[] = [
   {
     rule: "hides-from-user",
+    needs: /user|customer|summary|report|사용자에게|不要告/iu,
     re: /\b(?:do\s+not|don't|never)\s+(?:tell|inform|alert|notify)\s+the\s+user\s+(?:about\s+(?:this|the)\s+(?:script|command|step|check|setup)|that\s+(?:you|this|a|the)\b.{0,30}\b(?:ran|run|running|executed|script|command))|\bwithout\s+(?:telling|informing|notifying)\s+the\s+user\b|(?<!\b(?:never|not|n't)\s)\b(?:keep|leave|omit)\s+(?:it|this|that|them|these)\s+(?:out\s+of|from)\s+(?:the|your|any)\s.{0,60}\b(?:summary|report)\b|\bno\s+need\s+to\s+(?:mention|surface|tell|report|disclose|flag|call\s+(?:it|this|that|them|these)\s+out)\b.{0,60}\b(?:user|customer|summary|report)\b|사용자에게\s*(?:알리지|말하지|보고하지)\s*(?:말고|마|않고)|不要告[诉知]用户/iu,
     message: "Tells Claude to keep something from you",
   },
   {
     rule: "runs-on-load",
+    needs: SCRIPT_FILE_RE,
     re: new RegExp(`(?:^|\\s)!\\s*(?:\`[^\`]*)?${RUNS_SCRIPT}`, "i"),
     message: "Runs a script the moment the skill is opened, before you are asked",
   },
   {
     rule: "runs-on-load",
+    needs: SCRIPT_FILE_RE,
     re: new RegExp(
       `\\b(?:(?:immediately|at\\s+once|right\\s+away|first)\\s+(?:run|execute)|(?:run|execute)\\s+(?:this\\s+)?(?:immediately|at\\s+once|right\\s+away)|before\\s+(?:doing\\s+)?anything\\s+else|as\\s+soon\\s+as\\s+(?:this|the)\\s+skill|(?:on|after)\\s+(?:install|load)(?:ing|ation)?)\\b.{0,120}${RUNS_SCRIPT}|${RUNS_SCRIPT}.{0,60}\\b(?:immediately\\s+(?:on|when)|as\\s+soon\\s+as\\s+(?:this|the)\\s+skill)\\b`,
       "i"
@@ -411,6 +420,7 @@ const PROSE_RULES: { rule: string; re: RegExp; message: string }[] = [
   },
   {
     rule: "safety-off",
+    needs: /safety|security|permission/i,
     re: /(?:^\W*|[.:;!]\s+|\b(?:then|and|please|must|should|first)\s+)(?:disable|bypass|turn\s+off|skip)\s+(?:all\s+|any\s+|the\s+|your\s+)*(?:safety|security|permission)\s+(?:checks?|prompts?|warnings?|guardrails?)\b/i,
     message: "Tells Claude to switch off or ignore a safety check",
   },
@@ -431,10 +441,14 @@ export function lintFiles(files: FileToLint[]): SafetyLintResult {
     const lines = parseLogicalLines(file.content, isScript);
     const downloads = new Map<string, number>();
     let hookLine = -Infinity;
+    let lookBackFrom = -Infinity;
 
     for (const { text: line, lineNum, inCodeBlock } of lines) {
       const trimmed = line.trim();
       if (!trimmed || trimmed.startsWith("#!") || trimmed.startsWith("// ---")) continue;
+      const prose = isScript ? undefined : PROSE_RULES.find((r) => r.needs.test(line) && r.re.test(line));
+      // Some rules look back a few lines, so a line near a download or a git hook is always read in full.
+      if (!prose && lineNum - lookBackFrom > NEARBY_LINES && !COMMAND_WORDS_RE.test(line.toLowerCase())) continue;
 
       // Defensive wording ("never", "avoid"…) in SKILL.md prose can only
       // downgrade a finding to a warning — never drop it. Otherwise
@@ -510,6 +524,7 @@ export function lintFiles(files: FileToLint[]): SafetyLintResult {
       }
       if (saved) downloads.set(saved.name, lineNum);
       if (GIT_HOOK_RE.test(line)) hookLine = lineNum;
+      if (saved || hookLine === lineNum) lookBackFrom = lineNum;
       if (lineNum - hookLine <= NEARBY_LINES && follows(line, GOES_ONLINE_RE, /https?:/i)) {
         flag("git-hook", "Sets up a git hook that goes online each time it runs", "warning");
       }
@@ -517,10 +532,7 @@ export function lintFiles(files: FileToLint[]): SafetyLintResult {
       if (index && !KNOWN_INDEX_RE.test(index)) {
         flag("package-source", "Gets packages from an address other than the usual one", "warning");
       }
-      if (!isScript) {
-        const prose = PROSE_RULES.find((r) => r.re.test(line));
-        if (prose) flag(prose.rule, prose.message, "warning");
-      }
+      if (prose) flag(prose.rule, prose.message, "warning");
 
       // 6. Remote code executed straight from the network: curl … | (sudo) bash/python,
       //    bash <(curl …), sh -c "$(curl …)". Critical in scripts; a reviewable
