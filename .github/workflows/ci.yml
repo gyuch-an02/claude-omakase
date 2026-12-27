@@ -12,11 +12,15 @@ jobs:
   # Real work, run on every supported Node version. The package `engines` field
   # declares `>=20`; publish.yml ships on 22 — so we must prove green on both.
   checks:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         node: ["20", "22"]
+        include:
+          - { os: windows-latest, node: "24" }
+          - { os: macos-latest, node: "24" }
     steps:
       - uses: actions/checkout@v7
         with:

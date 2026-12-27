@@ -52,7 +52,7 @@ function run(script, input, { home, cache }, env = {}) {
       CLAUDE_CONFIG_DIR: "",
       CLAUDE_PLUGIN_ROOT: "",
       OMAKASE_TRACE: "1",
-      HOME: home,
+      HOME: home, USERPROFILE: home,
       XDG_CACHE_HOME: cache,
       XDG_DATA_HOME: join(home, "data"),
       ...env,

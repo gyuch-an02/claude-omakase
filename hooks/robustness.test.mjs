@@ -11,7 +11,7 @@ function sandbox() {
   const root = mkdtempSync(join(tmpdir(), "omk-robust-"));
   const env = {
     ...process.env,
-    HOME: root,
+    HOME: root, USERPROFILE: root,
     CLAUDE_CONFIG_DIR: join(root, "claude"),
     CLAUDE_OMAKASE_SKILLS_DIR: join(root, "skills"),
     XDG_DATA_HOME: join(root, "data"),
