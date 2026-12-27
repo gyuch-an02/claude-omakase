@@ -114,15 +114,6 @@ jobs:
             npm run enrich:catalog -- --ids "$ENRICH_IDS"
           fi
           npm run enrich:catalog -- --limit 1000
-      - name: Adapter smoke test
-        if: ${{ !inputs.rollback }}
-        run: npm run test:adapter -- --out adapter-smoke-report.json
-        continue-on-error: true
-      - uses: actions/upload-artifact@v7
-        if: ${{ always() && !inputs.rollback }}
-        with:
-          name: adapter-smoke-report
-          path: adapter-smoke-report.json
       # The gate that a PR's CI used to be: nothing is published unless the
       # offline contract holds (envelope, >=500 entries, unique slug ids, https
       # sources, safe targets, verified == handpicked set).

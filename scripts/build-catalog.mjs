@@ -24,8 +24,9 @@ import {
   mergeSelectedAdapters,
   carryOverEnrichment,
   retainPrevious,
+  applyRepoFacts,
   cleanEntries,
-  repoPathKey,
+  repoOf,
   stripSeedQueryTerms,
 } from "./catalog-merge.mjs";
 import { loadDotEnv } from "./enrich-catalog.mjs";
@@ -98,10 +99,10 @@ const enriched = stripSeedQueryTerms(carryOverEnrichment(previousEntries, withCa
 const whenCachePath = join(repoRoot, "scripts", "when-cache.json");
 const whenCache = existsSync(whenCachePath) ? JSON.parse(readFileSync(whenCachePath, "utf8")) : {};
 const withWhen = applyWhenCache(enriched, whenCache);
-const starred = await fillRepoStars(withWhen);
+const starred = applyRepoFacts(withWhen, await fetchRepoFacts(withWhen));
 const blockedRepos = JSON.parse(await readFile(new URL("./blocked-repos.json", import.meta.url), "utf8")).repos;
 const entries = cleanEntries(starred, blockedRepos, new Set((previousEntries ?? []).map((e) => e.id)));
-console.log(`Dropped blocked repos, test data and duplicates: ${starred.length} → ${entries.length}`);
+console.log(`Dropped moved or blocked repos, test data, unknown repos and duplicates: ${withWhen.length} → ${entries.length}`);
 
 let finalEntries = entries;
 if (probe) {
@@ -160,23 +161,15 @@ function reportToActions(failed, count) {
   appendFileSync(out, `failed=${failed.join(",")}\ncount=${count}\n`);
 }
 
-// Fill `stars` for entries that lack it (github-skills and skills-sh don't
-// report any) with ONE batched GraphQL query per 100 repos. Stars are a
-// repo-level signal, but paired with installs they are what exposes botted
-// leaderboard entries (1M "installs" in a 40-star repo). Best-effort: no
-// token or a failed query leaves entries untouched.
-async function fillRepoStars(entries) {
+// Stars and current owner of every repo, with ONE batched GraphQL query per 100
+// repos. Stars are a repo-level signal, but paired with installs they are what
+// exposes botted leaderboard entries (1M "installs" in a 40-star repo).
+// Best-effort: no token or a failed query leaves entries untouched.
+async function fetchRepoFacts(entries) {
+  const facts = new Map();
   const token = process.env.GITHUB_TOKEN;
-  if (!token) return entries;
-  const repoOf = (e) => {
-    const key = repoPathKey(e.install?.skill_files?.[0]?.source);
-    return key ? key.split("/").slice(0, 2).join("/") : null;
-  };
-  const repos = [
-    ...new Set(entries.filter((e) => typeof e.stars !== "number").map(repoOf).filter(Boolean)),
-  ];
-  if (repos.length === 0) return entries;
-  const stars = new Map();
+  if (!token) return facts;
+  const repos = [...new Set(entries.map(repoOf).filter(Boolean))];
   for (let i = 0; i < repos.length; i += 100) {
     const chunk = repos.slice(i, i + 100);
     const query =
@@ -184,7 +177,7 @@ async function fillRepoStars(entries) {
       chunk
         .map((r, j) => {
           const [owner, name] = r.split("/");
-          return `r${j}:repository(owner:${JSON.stringify(owner)},name:${JSON.stringify(name)}){stargazerCount}`;
+          return `r${j}:repository(owner:${JSON.stringify(owner)},name:${JSON.stringify(name)}){stargazerCount owner{login}}`;
         })
         .join(" ") +
       "}";
@@ -202,19 +195,15 @@ async function fillRepoStars(entries) {
       // A missing repo makes GraphQL return 200 with `errors` AND partial data.
       const data = (await res.json())?.data ?? {};
       chunk.forEach((r, j) => {
-        const n = data[`r${j}`]?.stargazerCount;
-        if (typeof n === "number") stars.set(r, n);
+        const repo = data[`r${j}`];
+        if (repo) facts.set(r, { stars: repo.stargazerCount, owner: repo.owner.login });
       });
     } catch (e) {
       console.error(`stars: batch ${i / 100} failed: ${e.message}`);
     }
   }
-  console.log(`Filled repo stars for ${stars.size}/${repos.length} repos`);
-  return entries.map((e) => {
-    if (typeof e.stars === "number") return e;
-    const n = stars.get(repoOf(e));
-    return typeof n === "number" ? { ...e, stars: n } : e;
-  });
+  console.log(`Read stars and owner of ${facts.size}/${repos.length} repos`);
+  return facts;
 }
 
 // Only a definitive "not there" prunes an entry.

@@ -8,6 +8,7 @@ import {
   repoPathKey,
   dropBlockedRepos,
   dropTestFixtures,
+  applyRepoFacts,
   cleanEntries,
   stripSeedQueryTerms,
 } from "./catalog-merge.mjs";
@@ -266,8 +267,26 @@ test("dropTestFixtures: drops other projects' test data, keeps skills about test
     at("test-named-repo", "o/tests/main/skills/pdf"),
     at("popular", "o/r/main/tests/copy/skills/audit", { installs: 81861 }),
     at("root", "o/r/main"),
+    at("attack-sample", "o/r/main/data/ground_truth/malicious/hub/browser"),
+    at("attack-dataset", "o/r/main/dataset/case_01119"),
   ]);
   assert.deepEqual(out.map((e) => e.id), ["test", "evals-topic", "test-named-repo", "popular", "root"]);
+});
+
+test("cleanEntries: a code-search hit needs a few stars; unread stars and other sources do not", () => {
+  const at = (id, adapter, stars) =>
+    skillAt(id, `https://raw.githubusercontent.com/${id}/r/main/skills/${id}/SKILL.md`, { name: id, description: id, stars, source: { adapter } });
+  const out = cleanEntries([at("a", "github-skills", 0), at("b", "github-skills", 5), at("c", "github-skills"), at("d", "skills-sh", 0)], [], new Set());
+  assert.deepEqual(out.map((e) => e.id), ["b", "c", "d"]);
+});
+
+test("applyRepoFacts: refreshes stars and drops entries whose repo changed owner", () => {
+  const at = (id, path, stars) => skillAt(id, `https://raw.githubusercontent.com/${path}/main/SKILL.md`, { stars });
+  const out = applyRepoFacts(
+    [at("stale", "Acme/tools", 45), at("moved", "old-owner/tools", 45), at("unread", "x/y", 7)],
+    new Map([["acme/tools", { stars: 851, owner: "Acme" }], ["old-owner/tools", { stars: 851, owner: "new-owner" }]])
+  );
+  assert.deepEqual(out.map((e) => [e.id, e.stars]), [["stale", 851], ["unread", 7]]);
 });
 
 test("cleanEntries: a test copy or blocked mirror with more stars cannot take the real skill down with it", () => {

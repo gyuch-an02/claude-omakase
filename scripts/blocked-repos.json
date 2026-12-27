@@ -3,6 +3,11 @@
   "repos": [
     "asgeirtj/system_prompts_leaks",
     "snyk/agent-scan/tests",
-    "cisco-ai-defense/skill-scanner/evals"
+    "cisco-ai-defense/skill-scanner/evals",
+    "knownasnaffy/prompthound",
+    "security-pride/malskills",
+    "al-mizan/agent-skill-poisoning",
+    "denial-web/clawguard",
+    "skills/secure-code-game"
   ]
 }

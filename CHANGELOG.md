@@ -10,6 +10,7 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 ## [Unreleased]
 
 ### Fixed
+- **The catalog no longer lists attack samples.** GitHub search had brought in files from malware research data sets, and some ranked first for ordinary requests. Those repos are blocked, a search hit now needs 5 stars, and a skill whose repository moved to another owner is dropped. This reaches everyone through the daily catalog, without an update.
 - The plugin no longer contains a file over 5 MiB, which the plugin directory refuses. The bundled catalog is now `catalog.json.gz`; the npm package is unchanged.
 
 ## [0.11.0] — 2026-12-26
