@@ -70,7 +70,6 @@ export async function handle(args: z.infer<typeof offerSkillInput>, server: Serv
           "Only if they asked for it themselves, ask them in text and call offer_skill again with decision set.",
       };
     }
-    blocklist.remove(entry.id, catalog.entries);
   }
 
   if (isInstalled(entry, installedSkillNames())) {
@@ -163,6 +162,8 @@ export async function handle(args: z.infer<typeof offerSkillInput>, server: Serv
 
   if (decision === "install") {
     const r = await installSkill({ id: entry.id, force: false }, { via: "offer_skill" });
+    // After the install: one that fails must not undo a "never".
+    blocklist.unblock(entry.id);
     return {
       mode: "installed" as const,
       id: entry.id,

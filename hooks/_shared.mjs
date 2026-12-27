@@ -128,6 +128,8 @@ export function loadHookCatalogIndex() {
     return { starterPack: [], trusted: [] };
   }
 
+  // By content: files unpacked from npm all carry the same date.
+  const picks = createHash("sha1").update(JSON.stringify(rolePicks())).digest("hex");
   const idxFile = join(stateDir(), "catalog-hook-index.json");
   const cached = loadJson(idxFile, null);
   if (
@@ -136,6 +138,7 @@ export function loadHookCatalogIndex() {
     cached.sourcePath === p &&
     cached.mtimeMs === st.mtimeMs &&
     cached.size === st.size &&
+    cached.picks === picks &&
     Array.isArray(cached.starterPack) &&
     Array.isArray(cached.trusted)
   ) {
@@ -152,6 +155,7 @@ export function loadHookCatalogIndex() {
     sourcePath: p,
     mtimeMs: st.mtimeMs,
     size: st.size,
+    picks,
     starterPack,
     trusted,
   });
@@ -233,7 +237,9 @@ export function installedSkillNames() {
   // Without this the hook announced "NOT installed" for skills the user was
   // invoking by slash command (/impeccable, /frontend-design).
   const plugins = loadJson(join(claudeConfigDir(), "plugins", "installed_plugins.json"), null);
-  for (const installs of Object.values(plugins?.plugins ?? {})) {
+  const enabled = loadJson(join(claudeConfigDir(), "settings.json"), {})?.enabledPlugins ?? {};
+  for (const [plugin, installs] of Object.entries(plugins?.plugins ?? {})) {
+    if (enabled[plugin] === false) continue;
     for (const p of Array.isArray(installs) ? installs : []) {
       if (typeof p?.installPath !== "string") continue;
       addDir(join(p.installPath, "skills")); // the plugin default layout

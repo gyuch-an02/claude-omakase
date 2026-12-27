@@ -321,7 +321,8 @@ function dataFlow(file: FileToLint): SafetyFinding[] {
 
     const name = assign?.[1] ?? /\bas\s+(\w+)\s*:$/.exec(text.trimEnd())?.[1];
     if (!name) return;
-    const used = any(value);
+    // Handing the environment to a program is how it is started; its output is not the keys.
+    const used = any(value.replace(/\benv\s*=\s*\w+/g, ""));
     if (DOWNLOAD_PY_RE.test(value) || used.some((n) => held.download.has(n))) held.download.add(name);
     if (ALL_KEYS_RE.test(value) || used.some((n) => held.all.has(n))) held.all.add(name);
     // A key in a header is how most services want it.

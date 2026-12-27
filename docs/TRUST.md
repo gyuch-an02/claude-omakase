@@ -117,7 +117,8 @@ reference scripts and docs beside it. For an **unverified** entry whose source i
 a GitHub `SKILL.md` inside a subdirectory, `install_skill` lists that directory
 at install time (one `api.github.com` git-trees call) and mirrors its regular
 files — capped at 1,000 files / 10 MiB, skipping symlinks and submodules, every
-target path validated like any other. If the listing fails it installs
+target path validated like any other. If the listing fails and
+`SKILL.md` needs other files, nothing is installed; `partial: true` installs
 `SKILL.md` alone and returns a `warning` that Claude must relay.
 
 - **Scripts land on disk; Omakase executes none of them.** They run only if the

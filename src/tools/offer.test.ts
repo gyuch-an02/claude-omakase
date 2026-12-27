@@ -151,6 +151,9 @@ test("a skill from a plugin or under its plain name counts as installed", async 
   assert.equal(matches.length, 3);
   assert.deepEqual(matches.filter((m) => m.endsWith(" [installed]")).map((m) => m.split("|")[0]).sort(), ["x-paper-plot", "y-paper-notes"]);
   assert.match(next_step, /marked \[installed\]/);
+
+  await writeFile(join(config, "settings.json"), JSON.stringify({ enabledPlugins: { "papers@x": false } }), "utf8");
+  assert.equal((await offer({ id: "x-paper-plot" }, fakeServer({}))).mode, "ask", "a plugin turned off does not count");
 });
 
 test("offer_skill: a 'never' can be taken back, by name or by installing after all", async (t) => {
@@ -171,6 +174,15 @@ test("offer_skill: a 'never' can be taken back, by name or by installing after a
   await offer({ id: "a-sql-tuning", decision: "never" }, fakeServer({}));
   assert.equal((await offer({ id: "a-sql-tuning", decision: "install" }, fakeServer({}))).mode, "installed");
   assert.equal(blocklist.has("a-sql-tuning"), false);
+});
+
+test("offer_skill: a failed install keeps every 'never'", async (t) => {
+  const broken = { ...entry("a-tool"), install: { skill_files: [{ source: "http://x.example/SKILL.md", target: "SKILL.md" }] } } as Entry;
+  await withState(t, [broken, entry("b-tool")]);
+  blocklist.add("a-tool");
+  blocklist.add("b-tool");
+  await assert.rejects(offer({ id: "a-tool", decision: "install" }, fakeServer({})));
+  assert.deepEqual([...blocklist.load()], ["a-tool", "b-tool"]);
 });
 
 test("offer_skill: already-declined short-circuits", async (t) => {

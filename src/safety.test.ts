@@ -317,6 +317,7 @@ test("lintFiles follows a download or the login keys through a few variables", (
   assert.equal(lint("h.py", "body = {'key': os.environ['HF_TOKEN']}\nrequests.post(URL, json=body)").warnings[0]?.rule, "env-exfiltration");
 
   const fine: [string, string][] = [
+    ["ci.py", "env = dict(os.environ)\nout = subprocess.run(['pytest'], env=env, capture_output=True)\nrequests.post(HOOK, json={'text': out.stdout})"],
     ["a.py", "data = requests.get(URL).json()\nexec(open('local.py').read())"],
     ["b.py", "env = dict(os.environ)\nrequests.get(URL, headers={'Authorization': env['TOKEN']})\nsubprocess.run(cmd, env=env)"],
     ["c.py", "def a():\n    data = dict(os.environ)\n\ndef b(data):\n    requests.post(URL, json=data)"],

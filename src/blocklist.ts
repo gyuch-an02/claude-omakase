@@ -52,6 +52,12 @@ export function add(id: string): void {
   save(set.add(id));
 }
 
+/** Take back a "never" for exactly this id (no-op when it is not blocked). */
+export function unblock(id: string): void {
+  const set = load();
+  if (set.delete(id)) save(set);
+}
+
 /** Take back a "never", by id or name, also when a near twin is what blocks it. Returns the ids that were blocked. */
 export function remove(idOrName: string, entries: Entry[]): string[] {
   const set = load();
