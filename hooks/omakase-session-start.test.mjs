@@ -31,7 +31,7 @@ function freshHome() {
 test("fires on a fresh startup and injects SessionStart onboarding context", () => {
   const out = run(
     { session_id: "s1", source: "startup" },
-    { HOME: freshHome(), OMAKASE_SESSION_COOLDOWN_HOURS: "0" }
+    { HOME: freshHome(), USERPROFILE: freshHome(), OMAKASE_SESSION_COOLDOWN_HOURS: "0" }
   );
   const json = JSON.parse(out);
   assert.equal(json.hookSpecificOutput.hookEventName, "SessionStart");
@@ -43,7 +43,7 @@ test("does not ask for the user's work again when it was ticked in the TUI", () 
   const home = freshHome();
   const config = join(home, ".config", "claude-omakase");
   mkdirSync(config, { recursive: true });
-  const env = { HOME: home, OMAKASE_SESSION_COOLDOWN_HOURS: "0" };
+  const env = { HOME: home, USERPROFILE: home, OMAKASE_SESSION_COOLDOWN_HOURS: "0" };
   assert.match(run({ session_id: "s1", source: "startup" }, env), /set_profile/);
   writeFileSync(join(config, "profile.json"), '{"role_group":["legal"]}');
   const out = run({ session_id: "s2", source: "startup" }, env);
@@ -55,7 +55,7 @@ test("stays silent on resume and compact (continuation, not a fresh start)", () 
   for (const source of ["resume", "compact"]) {
     const out = run(
       { session_id: "s", source },
-      { HOME: freshHome(), OMAKASE_SESSION_COOLDOWN_HOURS: "0" }
+      { HOME: freshHome(), USERPROFILE: freshHome(), OMAKASE_SESSION_COOLDOWN_HOURS: "0" }
     );
     assert.equal(out, "", `source=${source} must emit nothing`);
   }
@@ -63,9 +63,9 @@ test("stays silent on resume and compact (continuation, not a fresh start)", () 
 
 test("respects the cooldown window across consecutive startups", () => {
   const home = freshHome(); // default 24h cooldown
-  const first = run({ session_id: "a", source: "startup" }, { HOME: home });
+  const first = run({ session_id: "a", source: "startup" }, { HOME: home, USERPROFILE: home });
   assert.notEqual(first, "", "first startup fires");
-  const second = run({ session_id: "b", source: "startup" }, { HOME: home });
+  const second = run({ session_id: "b", source: "startup" }, { HOME: home, USERPROFILE: home });
   assert.equal(second, "", "second startup within cooldown is silent");
 });
 
@@ -138,7 +138,7 @@ test("suggests pruning stale unused skills when starter pack is complete", () =>
 
   const out = run(
     { session_id: "s1", source: "startup" },
-    { HOME: home, OMAKASE_SESSION_COOLDOWN_HOURS: "0" }
+    { HOME: home, USERPROFILE: home, OMAKASE_SESSION_COOLDOWN_HOURS: "0" }
   );
   const json = JSON.parse(out);
   assert.match(json.hookSpecificOutput.additionalContext, /Prune check/i);
@@ -148,7 +148,7 @@ test("suggests pruning stale unused skills when starter pack is complete", () =>
   // and must NOT offer starter-a (starter-pack excluded) or orphan-skill (not on disk).
   const second = run(
     { session_id: "s2", source: "startup" },
-    { HOME: home, OMAKASE_SESSION_COOLDOWN_HOURS: "0" }
+    { HOME: home, USERPROFILE: home, OMAKASE_SESSION_COOLDOWN_HOURS: "0" }
   );
   assert.equal(second, "", "must not re-offer stale-skill, starter-pack, or orphan receipts");
 });
@@ -157,7 +157,7 @@ test("malformed stdin exits cleanly without output", () => {
   const res = spawnSync("node", [HOOK], {
     input: "not json",
     encoding: "utf8",
-    env: { ...process.env, CLAUDE_CONFIG_DIR: "", HOME: freshHome() },
+    env: { ...process.env, CLAUDE_CONFIG_DIR: "", HOME: freshHome(), USERPROFILE: freshHome() },
   });
   assert.equal(res.status, 0);
   assert.equal(res.stdout.trim(), "");

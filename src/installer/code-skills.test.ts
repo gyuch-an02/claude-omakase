@@ -402,7 +402,7 @@ test("install: a community skill is mirrored as a whole directory, exec bits kep
       assert.equal(res.warning, undefined);
       const root = join(dir, "demo-skill");
       assert.match(readFileSync(join(root, "references", "a b.md"), "utf8"), /references\/a%20b\.md$/);
-      assert.ok(statSync(join(root, "scripts", "run.sh")).mode & 0o100, "executable bit preserved");
+      assert.ok(process.platform === "win32" || statSync(join(root, "scripts", "run.sh")).mode & 0o100, "executable bit preserved");
       assert.equal(existsSync(join(root, "link")), false, "symlinks are skipped");
       assert.equal(existsSync(join(dir, "escape.txt")), false, "traversal paths are skipped");
     } finally {
@@ -464,7 +464,7 @@ test("install: past GitHub's hourly limit the file list comes from the repo arch
       const res = await install(community());
       assert.equal(res.warning, undefined);
       assert.deepEqual(Object.keys(res.hashes).sort(), ["SKILL.md", long, "run.sh"].sort());
-      assert.ok(statSync(join(dir, "demo-skill", "run.sh")).mode & 0o100);
+      assert.ok(process.platform === "win32" || statSync(join(dir, "demo-skill", "run.sh")).mode & 0o100);
     } finally {
       globalThis.fetch = original;
     }
