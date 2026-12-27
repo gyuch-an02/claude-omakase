@@ -13,8 +13,8 @@ import {
 test("chatUrl: normalizes bare host, /v1 base, and full URL", () => {
   // Bare Ollama host → /v1/chat/completions
   assert.equal(
-    chatUrl("http://neuron.uiyunkim.com:11434"),
-    "http://neuron.uiyunkim.com:11434/v1/chat/completions"
+    chatUrl("http://llm.example.com:11434"),
+    "http://llm.example.com:11434/v1/chat/completions"
   );
   // /v1 base → append /chat/completions
   assert.equal(chatUrl("http://localhost:11434/v1"), "http://localhost:11434/v1/chat/completions");

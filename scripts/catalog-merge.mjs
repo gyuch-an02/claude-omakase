@@ -72,7 +72,8 @@ function better(a, b) {
   return a.id.localeCompare(b.id) <= 0 ? a : b;
 }
 
-const repoOf = (e) => repoPathKey(e.install?.skill_files?.[0]?.source)?.split("/").slice(0, 2).join("/") ?? null;
+/** "owner/repo" (lower case) an entry's skill files come from, or null. */
+export const repoOf = (e) => repoPathKey(e.install?.skill_files?.[0]?.source)?.split("/").slice(0, 2).join("/") ?? null;
 
 function absorb(winner, loser, previousIds) {
   const out = { ...winner };
@@ -248,15 +249,39 @@ export function stripSeedQueryTerms(entries, seedQueries) {
  * merged. The other way round, a test fixture with more stars replaced the real skill and was then dropped.
  */
 export function cleanEntries(entries, blockedRepos, previousIds) {
-  return dedupeEntries(dropTestFixtures(dropBlockedRepos(entries, blockedRepos)), previousIds);
+  return dedupeEntries(dropUnknownRepos(dropTestFixtures(dropBlockedRepos(entries, blockedRepos))), previousIds);
 }
 
 /**
- * Drop skills that are another project's test data (found under tests/, fixtures/, evals/…/files/):
+ * GitHub code search returns anything named SKILL.md: attack-research data sets, benchmark runs and
+ * bulk copies ranked first for ordinary requests. A few stars is the least sign that someone else uses
+ * the repo. An entry whose stars could not be read stays.
+ */
+const MIN_SEARCH_STARS = 5;
+function dropUnknownRepos(entries) {
+  return entries.filter((e) => e.verified || e.source?.adapter !== "github-skills" || !(e.stars < MIN_SEARCH_STARS));
+}
+
+/**
+ * Current stars for every entry, and no entry whose repo now belongs to another owner: the old name
+ * only redirects, and whoever registers it next would serve the files. `facts`: repo -> { stars, owner }.
+ */
+export function applyRepoFacts(entries, facts) {
+  return entries.flatMap((e) => {
+    const repo = repoOf(e);
+    const fact = facts.get(repo);
+    if (!fact) return [e];
+    if (!e.verified && fact.owner.toLowerCase() !== repo.split("/")[0]) return [];
+    return [{ ...e, stars: fact.stars }];
+  });
+}
+
+/**
+ * Drop skills that are another project's test data (found under tests/, fixtures/, dataset/, evals/…/files/):
  * sample inputs, some deliberately hostile. One with installs on skills.sh is a real skill.
  */
 const TEST_FIXTURE_RE =
-  /(?:^|\/)(?:(?:tests?|__tests__|test-?data|(?:test-)?fixtures?|__fixtures__)\/|evals\/(?:.*\/)?(?:files|fixtures|environment)\/)/;
+  /(?:^|\/)(?:(?:tests?|__tests__|test-?data|(?:test-)?fixtures?|__fixtures__|datasets?|malicious|ground[_-]?truth)\/|evals\/(?:.*\/)?(?:files|fixtures|environment)\/)/;
 export function dropTestFixtures(entries) {
   return entries.filter((e) => {
     if (e.verified || e.installs > 0) return true;
