@@ -42,13 +42,12 @@ test("computeCatalogHealth: reports funnel, adapter shares, staleness, and EN/KO
   const report = computeCatalogHealth(catalog, { now: NOW });
   assert.equal(report.totals.searchable, 3);
   assert.equal(report.totals.verified, 1);
-  assert.equal(report.totals.proactive_standard, 2);
-  assert.equal(report.totals.proactive_relaxed, 3);
+  assert.equal(report.totals.offerable, 1);
   assert.equal(report.freshness.stale_30d, 1);
   assert.equal(report.freshness.stale_90d, 1);
   assert.equal(report.enrichment.with_search_terms, 2);
   assert.equal(report.enrichment.with_korean_terms, 1);
-  assert.equal(report.enrichment.proactive_with_korean, 1);
+  assert.equal(report.enrichment.offerable_with_korean, 1);
   assert.equal(report.by_adapter.length, 3);
 });
 

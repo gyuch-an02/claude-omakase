@@ -3,12 +3,12 @@
  * Bilingual (EN + KO) retrieval & proactive-silence benchmark.
  *
  * Measures BOTH sides of quality on any catalog snapshot:
- *   1. Search recall (Top-1 / Top-3 hit rate) across curated EN & KO intents.
+ *   1. find_skill's search (Top-1 / Top-3 hit rate) across curated EN & KO intents.
  *   2. Proactive silence (false-positive rate on irrelevant / noisy prompts).
  *
  * Offline, zero LLM cost, deterministic. Compare numbers across releases.
  *
- * Usage:
+ * Usage (after npm run build):
  *   node scripts/eval-retrieval.mjs
  *   node scripts/eval-retrieval.mjs --catalog ~/.cache/claude-omakase/catalog.json --json
  */
@@ -16,7 +16,8 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { rank, pickSuggestion } from "../hooks/retrieval.mjs";
+import { pickForWork } from "../hooks/retrieval.mjs";
+import { trustedEntries } from "../hooks/_shared.mjs";
 
 export const SEARCH_CASES = [
   // English intents
@@ -61,9 +62,9 @@ function entrySignature(e) {
   return `${e.id} ${e.name} ${(e.tags ?? []).join(" ")} ${e.description ?? ""}`;
 }
 
-export function evaluateRetrieval(entries, { searchCases = SEARCH_CASES, silenceCases = SILENCE_CASES } = {}) {
+export function evaluateRetrieval(entries, search, { searchCases = SEARCH_CASES, silenceCases = SILENCE_CASES } = {}) {
   const searchResults = searchCases.map((c) => {
-    const top3 = rank(entries, c.query, { limit: 3 });
+    const top3 = search(entries, c.query, 3);
     const top1Hit = top3[0] ? c.match.test(entrySignature(top3[0].entry)) : false;
     const top3Hit = top3.some((r) => c.match.test(entrySignature(r.entry)));
     const forbiddenHit = Boolean(c.forbid && top3[0] && c.forbid.test(top3[0].entry.id));
@@ -78,8 +79,9 @@ export function evaluateRetrieval(entries, { searchCases = SEARCH_CASES, silence
     };
   });
 
+  const trusted = trustedEntries(entries);
   const silenceResults = silenceCases.map((c) => {
-    const hit = pickSuggestion(entries, c.prompt);
+    const hit = pickForWork(trusted, c.prompt)[0];
     return {
       lang: c.lang,
       prompt: c.prompt,
@@ -128,7 +130,7 @@ export function evaluateRetrieval(entries, { searchCases = SEARCH_CASES, silence
   };
 }
 
-function main() {
+async function main() {
   const args = process.argv.slice(2);
   const idx = args.indexOf("--catalog");
   const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -136,7 +138,8 @@ function main() {
   const asJson = args.includes("--json");
 
   const entries = JSON.parse(readFileSync(catalogPath, "utf8")).entries ?? [];
-  const res = evaluateRetrieval(entries);
+  const { search } = await import("../dist/catalog/search.js");
+  const res = evaluateRetrieval(entries, search);
 
   if (asJson) {
     console.log(JSON.stringify(res, null, 2));
@@ -175,5 +178,5 @@ function main() {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  main();
+  await main();
 }

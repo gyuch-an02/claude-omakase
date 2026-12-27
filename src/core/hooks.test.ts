@@ -196,7 +196,7 @@ test("evaluatePromptSubmit ignores short prompts, slash commands, installed, and
   // Declined skill must be skipped
   writeFileSync(join(dataDir, "declined.json"), JSON.stringify({ declined: ["python-cli"] }));
   const skipped = evaluatePromptSubmit({
-    prompt: "help me build a python cli tool",
+    prompt: "help me build a python cli",
     sessionId: "mcp-s1",
     commit: true,
   });
@@ -205,7 +205,7 @@ test("evaluatePromptSubmit ignores short prompts, slash commands, installed, and
   // Once un-declined, it suggests and commits budget
   writeFileSync(join(dataDir, "declined.json"), JSON.stringify({ declined: [] }));
   const hit = evaluatePromptSubmit({
-    prompt: "help me build a python cli tool",
+    prompt: "help me build a python cli",
     sessionId: "mcp-s2",
     commit: true,
   });

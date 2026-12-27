@@ -38,7 +38,7 @@ console.log("");
 console.log("Next steps:");
 console.log(`1. Replace the placeholder fixture in ${relative(adapterPath)}.`);
 console.log("2. Register the adapter in src/adapters/index.ts.");
-console.log("3. Run npm test && npm run build && npm run build:catalog.");
+console.log(`3. Run npm test && npm run build && npm run build:catalog -- --adapter ${sourceName}.`);
 
 async function writeNewFile(path, contents) {
   try {

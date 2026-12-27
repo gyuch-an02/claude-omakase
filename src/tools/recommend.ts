@@ -4,7 +4,7 @@ import { load } from "../catalog/cache.js";
 import * as profileLib from "../profile.js";
 import { search } from "../catalog/search.js";
 import { handle as listInstalled } from "./list-installed.js";
-import { handle as installSkill } from "./install-skill.js";
+import { handle as installSkill, isCommunity, readFirst } from "./install-skill.js";
 import { clip, summary, renderSkillTable, renderChecklist, type RenderRow } from "../catalog/render.js";
 import * as blocklist from "../blocklist.js";
 import type { Entry, Profile } from "../types.js";
@@ -277,7 +277,7 @@ async function serveStarterPack(opts: {
 
   for (const e of chosen) {
     try {
-      const r = await installSkill({ id: e.id, force: false, inputs: {} }, { via: "recommend_picker" });
+      const r = await installSkill({ id: e.id, force: false }, { via: "recommend_picker" });
       installedNow.push({
         id: e.id,
         skill_dir: r.skill_dir,
@@ -333,6 +333,8 @@ async function serveStarterPack(opts: {
   if (warningNotes.length > 0) {
     parts.push(`Surface these warnings / prerequisite setup commands first: ${warningNotes.join(" | ")}.`);
   }
+  const unchecked = installedNow.filter((i) => chosen.some((e) => e.id === i.id && isCommunity(e)));
+  if (unchecked.length > 0) parts.push(readFirst(unchecked.map((i) => i.skill_dir).join(" and in ")));
   parts.push(
     `For each installed skill ONLY, give the user its trigger phrase and say it works in this session ` +
       `(/reload-skills if it does not appear). Then stop — don't propose more this turn.`

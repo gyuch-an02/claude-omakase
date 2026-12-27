@@ -30,7 +30,7 @@ const ENTRY = {
   install: {},
   source: { adapter: "test" },
 };
-const PROMPT = "please set up the python cli helper for this repo";
+const PROMPT = "please build a python cli for my team";
 
 function sandbox(entries = [ENTRY]) {
   const home = mkdtempSync(join(tmpdir(), "omk-trace-"));
@@ -77,13 +77,13 @@ test("suggest: records the branch and a digest of the prompt, never its text", (
   const box = sandbox();
   const fired = run(SUGGEST, { prompt: PROMPT, session_id: "s1", cwd: "/work/repo" }, box);
   assert.match(fired.stdout, /omakase suggest/, "stdout still carries only the hook answer");
-  run(SUGGEST, { prompt: "and now the python cli helper again please", session_id: "s1" }, box);
+  run(SUGGEST, { prompt: "and now build a python cli again please", session_id: "s1" }, box);
   run(SUGGEST, { prompt: "short", session_id: "s1" }, box);
   run(SUGGEST, { prompt: "/compact keep the details", session_id: "s1" }, box);
   run(SUGGEST, { prompt: "rename this variable across the file", session_id: "s2" }, box);
 
   const raw = readFileSync(traceOf(box.home), "utf8");
-  assert.doesNotMatch(raw, /python cli helper|rename this variable/, "prompt text is not stored");
+  assert.doesNotMatch(raw, /python cli|rename this variable/, "prompt text is not stored");
   const t = lines(box.home);
   assert.deepEqual(
     t.map((r) => r.branch),

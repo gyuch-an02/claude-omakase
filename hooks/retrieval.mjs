@@ -1,25 +1,7 @@
 /**
- * Shared relevance engine — the ONE place that compares a user's context/query
- * against a catalog entry's text (name + description + tags + category).
- *
- * Consumed by BOTH:
- *   - the MCP search tools (src/catalog/search.ts → find_skill, recommend_skills)
- *   - the proactive hook (hooks/omakase-suggest.mjs)
- * so the suggestion you get automatically and the one you get on request rank
- * skills the same way. Pure ESM, zero deps (hooks run as bare .mjs). The relative
- * path `../../hooks/retrieval.mjs` resolves identically from src/ and dist/.
- *
- * Model: field-weighted term match, multiplied by an IDF boost.
- *   - Field weights give a strong prior (an id/tag hit beats a description hit)
- *     and, crucially, keep working on a TINY corpus where IDF → 0.
- *   - IDF (document frequency over the corpus) lets a rare, meaningful term
- *     ("scrape", "kubernetes") outweigh a common one ("data", "tool") once the
- *     catalog is large. Floored at 0 and applied as (1 + idf) so the field
- *     weight ALWAYS contributes — a single-entry catalog still scores matches.
- *
- * This is LEXICAL relevance (term overlap), not dense embeddings. It captures
- * "does the context's vocabulary appear in this skill's description"; synonyms it
- * does not yet. A dense-embedding rerank can layer on top later.
+ * What the prompt hook (hooks/omakase-suggest.mjs) may offer for a plain work request, plus the
+ * stop words it shares with find_skill's index (src/catalog/ngram.ts). Pure ESM, zero deps (hooks
+ * run as bare .mjs); `../../hooks/retrieval.mjs` resolves the same from src/ and dist/.
  */
 
 // Generic words that imply no particular skill — dropped from both the query and
@@ -43,253 +25,8 @@ export const STOPWORDS = new Set([
   "keep", "weekly",
 ]);
 
-// Field weights: the prior on WHERE a term matched. id/tag are strong signals;
-// description is real but weaker. These mirror the original hook weights, plus
-// description and category, which the hook previously ignored entirely.
-export const FIELD_WEIGHTS = {
-  id: 4,
-  tag: 3,
-  // LLM-generated synonyms/keywords (search_terms) are deliberate intent signals
-  // — weighted like a name word, above a plain description hit.
-  searchTerm: 2.5,
-  name: 2.5,
-  category: 2,
-  description: 1.5,
-  nameSubstring: 1.0,
-  descSubstring: 0.8,
-};
-
-// A token must carry MEANING to drive a match. Pure numbers and number-ish
-// fragments ("06", "00", "2024", "v2") are almost never the user's intent — they
-// were matching skill-id segments like `csv-to-sif-06-00` and burying the real
-// signal. Require at least one letter (Latin or Hangul); a 2+ char alnum token
-// with no letter is dropped from BOTH the query and the document-frequency stats.
-function hasLetter(t) {
-  return /[a-z가-힣]/.test(t);
-}
-
-/** Lowercase, split on non-alphanumeric (keep Hangul), drop stopwords, 1-char, and number-only tokens. */
-export function tokenize(text) {
-  return String(text ?? "")
-    .toLowerCase()
-    .split(/[^a-z0-9가-힣]+/)
-    .filter((t) => t.length >= 2 && hasLetter(t) && !STOPWORDS.has(t));
-}
-
-function idSegments(id) {
-  return String(id ?? "")
-    .toLowerCase()
-    .split(/[-_/]+/)
-    .filter((t) => t.length >= 2 && hasLetter(t));
-}
-
-// Per-entry token bags, computed once per entry and reused across query terms.
-function entryFields(entry) {
-  // search_terms are short synonym phrases; tokenize each so a multi-word term
-  // ("web scraping") contributes both tokens.
-  const synTokens = new Set();
-  for (const term of entry.search_terms ?? []) {
-    for (const tok of tokenize(term)) synTokens.add(tok);
-  }
-  return {
-    idSegs: new Set(idSegments(entry.id)),
-    tags: new Set((entry.tags ?? []).map((t) => String(t).toLowerCase())),
-    searchTerms: synTokens,
-    nameWords: new Set(tokenize(entry.name)),
-    catWords: new Set(tokenize(entry.category ?? "")),
-    descWords: new Set(tokenize(entry.description)),
-    lowerName: String(entry.name ?? "").toLowerCase(),
-    lowerDesc: String(entry.description ?? "").toLowerCase(),
-  };
-}
-
-/**
- * Build a reusable index over the catalog: per-entry token bags + document
- * frequency per term (how many entries contain it, in any field) + N. O(corpus).
- */
-export function buildIndex(entries) {
-  const fields = entries.map(entryFields);
-  const df = new Map();
-  for (const f of fields) {
-    const terms = new Set([
-      ...f.idSegs, ...f.tags, ...f.searchTerms, ...f.nameWords, ...f.catWords, ...f.descWords,
-    ]);
-    for (const t of terms) df.set(t, (df.get(t) ?? 0) + 1);
-  }
-  return { entries, fields, df, N: entries.length };
-}
-
-// IDF boost ≥ 1. Rare term → larger boost; term in every doc → ~1 (field weight
-// still counts). Floored at 0 so common terms never go negative.
-function idfBoost(term, index) {
-  const n = index.df.get(term) ?? 0;
-  const idf = Math.log(1 + (index.N - n + 0.5) / (n + 0.5));
-  return 1 + Math.max(0, idf);
-}
-
-/** Best field weight for `term` against one entry's precomputed token bags. */
-function termFieldWeight(term, f) {
-  if (f.idSegs.has(term)) return FIELD_WEIGHTS.id;
-  if (f.tags.has(term)) return FIELD_WEIGHTS.tag;
-  if (f.searchTerms.has(term)) return FIELD_WEIGHTS.searchTerm;
-  if (f.nameWords.has(term)) return FIELD_WEIGHTS.name;
-  if (f.catWords.has(term)) return FIELD_WEIGHTS.category;
-  if (f.descWords.has(term)) return FIELD_WEIGHTS.description;
-  if (term.length >= 4 && f.lowerName.includes(term)) return FIELD_WEIGHTS.nameSubstring;
-  if (term.length >= 4 && f.lowerDesc.includes(term)) return FIELD_WEIGHTS.descSubstring;
-  return 0;
-}
-
-/**
- * Score one entry (by index position) against pre-tokenized query terms.
- * Returns { score, reasons } where reasons are the matched terms (strongest
- * first). Used directly by callers that want to add their own boosts on top.
- */
-export function scoreEntryAt(i, queryTokens, index) {
-  const f = index.fields[i];
-  let score = 0;
-  const matched = [];
-  for (const term of new Set(queryTokens)) {
-    const w = termFieldWeight(term, f);
-    if (w > 0) {
-      score += w * idfBoost(term, index);
-      matched.push({ term, w });
-    }
-  }
-  matched.sort((a, b) => b.w - a.w);
-  return { score, reasons: matched.map((m) => m.term) };
-}
-
-function entryMayContainAny(entry, re) {
-  if (re.test(String(entry.id ?? ""))) return true;
-  if (re.test(String(entry.name ?? ""))) return true;
-  if (re.test(String(entry.description ?? ""))) return true;
-  if (entry.category && re.test(String(entry.category))) return true;
-  if (Array.isArray(entry.tags)) {
-    for (const t of entry.tags) if (re.test(String(t))) return true;
-  }
-  if (Array.isArray(entry.search_terms)) {
-    for (const t of entry.search_terms) if (re.test(String(t))) return true;
-  }
-  return false;
-}
-
-/**
- * Rank a whole catalog against a free-text query. Returns scored entries
- * (score > 0) sorted high→low, then by id for stability. `limit` truncates.
- * The single entry point most callers want.
- */
-export function rank(entries, query, { limit = Infinity } = {}) {
-  const tokens = tokenize(query);
-  if (tokens.length === 0 || entries.length === 0) return [];
-  const uniqueTokens = [...new Set(tokens)];
-
-  // Fast single-query path: pre-filter entries with one case-insensitive regex
-  // over the query tokens. Any entry containing none of those tokens has score 0
-  // and contributes 0 to df(term) for every query token, so skipping entryFields()
-  // on non-matching entries produces identical IDF + scores ~30x faster.
-  if (uniqueTokens.length <= 64) {
-    const anyRe = new RegExp(uniqueTokens.join("|"), "i");
-    const df = new Map();
-    const candidates = [];
-    for (let i = 0; i < entries.length; i++) {
-      const entry = entries[i];
-      if (!entryMayContainAny(entry, anyRe)) continue;
-      const f = entryFields(entry);
-      for (const term of uniqueTokens) {
-        if (
-          f.idSegs.has(term) ||
-          f.tags.has(term) ||
-          f.searchTerms.has(term) ||
-          f.nameWords.has(term) ||
-          f.catWords.has(term) ||
-          f.descWords.has(term)
-        ) {
-          df.set(term, (df.get(term) ?? 0) + 1);
-        }
-      }
-      candidates.push({ entry, f });
-    }
-    const pseudoIndex = { df, N: entries.length };
-    const out = [];
-    for (const { entry, f } of candidates) {
-      let score = 0;
-      const matched = [];
-      for (const term of uniqueTokens) {
-        const w = termFieldWeight(term, f);
-        if (w > 0) {
-          score += w * idfBoost(term, pseudoIndex);
-          matched.push({ term, w });
-        }
-      }
-      if (score > 0) {
-        matched.sort((a, b) => b.w - a.w);
-        out.push({ entry, score, reasons: matched.map((m) => m.term) });
-      }
-    }
-    out.sort((a, b) => b.score - a.score || String(a.entry.id).localeCompare(String(b.entry.id)));
-    return Number.isFinite(limit) ? out.slice(0, limit) : out;
-  }
-
-  const index = buildIndex(entries);
-  const out = [];
-  for (let i = 0; i < entries.length; i++) {
-    const { score, reasons } = scoreEntryAt(i, tokens, index);
-    if (score > 0) out.push({ entry: entries[i], score, reasons });
-  }
-  out.sort((a, b) => b.score - a.score || String(a.entry.id).localeCompare(String(b.entry.id)));
-  return Number.isFinite(limit) ? out.slice(0, limit) : out;
-}
-
-// ---------------------------------------------------------------------------
-// Proactive gate — used ONLY by the omakase-suggest hook.
-//
-// rank() answers "which entries share words with this text", which is the right
-// question for an explicit find_skill search (Claude reranks the top few). It is
-// the WRONG question for interrupting someone unasked: measured on real usage,
-// "score >= 5" fired in 199 of 200 sessions (~7 nudges each, zero installs),
-// because a single rare token — the Korean filler "이게" inside one skill's
-// synonym list — scores 22. So an unprompted suggestion must also clear:
-//
-//   quality    the skill is human-verified, or people demonstrably install it
-//              (skills.sh installs) AND the repo is real (stars — installs alone
-//              are botted: 1M "installs" in 40-star repos exist). An upstream's
-//              "official" badge is NOT a shortcut: it is their claim, not our
-//              audit (docs/adr/0003);
-//   relevance  at least two distinct content words match (function words like
-//              "we", "than", "using" don't count), AND either
-//                - the prompt names the skill: every name word; or most of them
-//                  plus a description/synonym hit; or, for a one-word name, a
-//                  word that is rare among skills ("pptx" yes, "research" no);
-//                - or it contains a whole multi-word synonym phrase.
-//              One stray word never qualifies.
-//
-// Default is silence. Tunables are env-read by the hook, not here.
-
-export const PROACTIVE_DEFAULTS = {
-  minInstalls: 1000,
-  minStars: 200,
-  maxPromptChars: 800,
-  relaxedMinInstalls: 100,
-  relaxedMinStars: 50,
-  absoluteMinInstalls: 50,
-  absoluteMinStars: 20,
-};
-
-// English function/filler words that are fine as search terms but prove
-// nothing about intent. Kept out of rank()'s STOPWORDS on purpose — explicit
-// search should stay permissive; only the unprompted gate is strict.
-const PROACTIVE_IGNORE = new Set(
-  (
-    "we us our they them their there here then than when where which who whom why how what " +
-    "not but if so no yes ok okay also just like more most much many some any all each other another " +
-    "same such only very too still again now new one two first last next out up down off over under " +
-    "after before between both about using used user users add added create make made write better " +
-    "improve good best let lets its has had were been being does did done got going go see look " +
-    "think know say said way thing things something anything everything text name names keep weekly " +
-    "every always never check correct wait"
-  ).split(" ")
-);
+// A longer prompt is usually pasted logs or a document; only its start is read.
+export const MAX_PROMPT_CHARS = 800;
 
 function normalizeWords(s) {
   return String(s ?? "")
@@ -298,186 +35,231 @@ function normalizeWords(s) {
     .filter(Boolean);
 }
 
-/** Worth interrupting for? Verified, or popular-per-skill in a credible repo. Supports relaxed mode. */
-export function isProactiveQuality(entry, opts = PROACTIVE_DEFAULTS, { relaxed = false } = {}) {
-  if (entry.verified) return true;
-  const minInstStd = opts.minInstalls ?? PROACTIVE_DEFAULTS.minInstalls;
-  const minStStd = opts.minStars ?? PROACTIVE_DEFAULTS.minStars;
-  const installs = entry.installs ?? 0;
-  const stars = entry.stars ?? 0;
+// ---------------------------------------------------------------------------
+// Plain work requests ("review this contract", "이 데이터로 그래프 그려줘").
+//
+// A wrong offer costs more than a missed one, so silence is the default. Only the
+// trusted pool counts (role picks, human-verified, Anthropic's repositories), and
+// in one clause of the prompt there must be BOTH
+//   - a request to do work: an imperative with a work verb. Questions, code edits
+//     ("fix", "rename", "바꿔줘") and anything with code words in it do not count;
+//   - the thing to work on, and it is the object: "a slide presentation about X"
+//     is, "the presentation layer" and "논문 제목 글자 크기" are not.
+// The object comes from the skill's name, search terms and role title. One word is
+// enough only for a role pick. When no clause has both, pickFromContext looks for the
+// object of a role pick in the rest of the message.
+// ---------------------------------------------------------------------------
 
-  if (!relaxed) {
-    return installs >= minInstStd && stars >= minStStd;
-  }
+const list = (s) => s.split(" ");
+// Verbs that ask for the same kind of work. A phrase's own verb matches any of its group.
+const VERBS = [
+  "write draft compose create make prepare put generate build design 써 쓰 작성 만들 그려 짜 디자인",
+  "review check audit critique go look examine evaluate proofread 검토 리뷰 점검 확인 검사 평가 봐 살펴",
+  "find search 찾",
+  "analyze analyse run analysis 분석",
+  "compare comparison 비교",
+  "plan prep prepare 준비 계획 짜",
+  "plot visualize visualization chart graph draw 시각화 그려",
+  "summarize summary turn organize sort clean 정리 요약 뽑",
+  "merge combine split convert extract 합쳐 변환 추출",
+  "translate translation polish rewrite edit 번역 다듬 교정",
+  "reply respond answer 답장",
+  "reconcile reconciliation match 맞춰 대조",
+  "optimize optimization speed 최적화",
+  "triage prioritize 분류",
+].map(list);
+const KO_VERBS = VERBS.flat().filter((v) => /[가-힣]/.test(v));
+const KO_REQUEST = new RegExp(
+  "(?:^|\\s)\\S*?(" + KO_VERBS.join("|") + ")\\S*(?: 좀)?(?:\\s*(?:해 ?)?(?:줘|주세요|주라|주실\\S*|줄래\\S*|줄 수 \\S+)|\\s(?:도와|부탁|싶)\\S*|야 (?:하|해|되|돼|됨|할)\\S*)(?:요)?(?: (?:\\S+ )?\\S+게)?$"
+);
+// "SEO 점검해서 순서대로 정리해줘" asks for both.
+const KO_ALSO = new RegExp("(?:^|\\s)\\S*?(" + KO_VERBS.join("|") + ")\\S*(?:서|고)$");
+// "면접 질문 부탁해" names only the thing.
+const KO_NEED = /\S (?:좀 |같이 )*(?:부탁|필요)\S*$/;
+const EN_LEAD = /^(?:(?:please|hey|hi|ok|now|can you|could you|would you|help me|i need you to|i need to|i want to|i want you to|i have to|i d like you to|i d like to|i m trying to|we need to|we have to|help us|can u|could u|will you|pls|plz|just|then|so|also|and|maybe|let s|to) )+/;
+// "I need a slide deck" asks for the thing without a verb.
+const EN_NEED = /^(?:(?:hey|hi|ok|so|now|also|and) )*(?:(?:i|we) )?(?:(?:ll |also |really |just )*need|m looking for|d like|want) (?=(?:a|an|some|two|three|\d+) )/;
+// One sentence, two thoughts: "I teach biology and I need slides", "계약서가 왔는데 좀 봐줘".
+const THOUGHTS = /\s+(?:and|so|but)\s+(?=(?:i|we|can|could|please|help)\s)|(?<=[가-힣](?:는데|은데|인데|거든|니까|라서|해서|아서|어서|하고))\s+/i;
+const CODE_WORDS = new Set(
+  list(
+    "component module class function method api endpoint column field migration branch repo variable config library layer button route banner modal css html " +
+      "컴포넌트 모듈 클래스 함수 메서드 변수 라우팅 컬럼 라이브러리 버튼 엔드포인트"
+  )
+);
+// "components", "컴포넌트에", "api에"
+const isCodeWord = (w) =>
+  [w, w.replace(/s$/, ""), w.replace(/[가-힣]+$/, "")].some((v) => CODE_WORDS.has(v)) ||
+  [...CODE_WORDS].some((c) => /[가-힣]/.test(c) && w.startsWith(c));
+const CODE = new RegExp("[a-z][A-Z]|`|\\.(?:tsx?|jsx?|mjs|py|go|rs|java|kt|rb|css|json|ya?ml|toml)\\b");
+// What may follow the object: the rest of the sentence, or a word that adds nothing ("an Excel file").
+const EN_AFTER = new Set(list("about for from of with to in on at and or that which so into using by as before after between out i we"));
+const EN_FORMAT = new Set(list("file files document documents post posts page draft template"));
+// The object of the sentence is not behind one of these ("an email ABOUT the job offer") ...
+const EN_ASIDE = new Set(list("about for of from before after that because if when on"));
+// ... unless one of these comes in between ("notes into a follow-up email").
+const EN_BACK = new Set(list("into in to as with using by and or"));
+const EN_FILLER = new Set(list("a an the your my our this these those to for of from with and or in on before into today daily next first 오늘 내일 이번"));
+const KO_AFTER = /^(?:좀|같이|파일|문서|자료|초안|글|개|건|곳|장|편|가지|\d+\S*|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|하나|몇|\S*(?:게|히|적으로))$/;
+const KO_TAIL = /^들?(?:을|를|로|으로|랑|이랑|과|와|도|만|까지|용)?$/;
+// Old and new names of one file format.
+const FORMATS = { ppt: "pptx", xls: "xlsx", doc: "docx" };
 
-  // Respect explicit user overrides: if the caller lowered minInstalls below the
-  // default floor, honor their floor; if they raised minInstalls above default,
-  // scale the relaxed threshold proportionally so stricter policies aren't bypassed.
-  const floorInst = Math.min(opts.absoluteMinInstalls ?? PROACTIVE_DEFAULTS.absoluteMinInstalls, minInstStd);
-  const floorSt = Math.min(opts.absoluteMinStars ?? PROACTIVE_DEFAULTS.absoluteMinStars, minStStd);
-  if (installs < floorInst || stars < floorSt) return false;
+// "Clean it up", "이거 정리해줘": what to work on was said in another clause.
+const EN_POINTS = new Set(list("it them this these that those"));
+const KO_POINTS = /^(?:이거|이걸|이것|그거|그걸|그것)/;
+// To look at a thing is too vague to pick a skill for it by the thing alone.
+const GLANCE = new Set(list("look go check find search 확인 봐 살펴 찾"));
 
-  const baseRelaxedInst = opts.relaxedMinInstalls ?? PROACTIVE_DEFAULTS.relaxedMinInstalls;
-  const baseRelaxedSt = opts.relaxedMinStars ?? PROACTIVE_DEFAULTS.relaxedMinStars;
-  const scaleInst =
-    minInstStd > PROACTIVE_DEFAULTS.minInstalls
-      ? minInstStd / PROACTIVE_DEFAULTS.minInstalls
-      : 1;
-  const scaleSt =
-    minStStd > PROACTIVE_DEFAULTS.minStars
-      ? minStStd / PROACTIVE_DEFAULTS.minStars
-      : 1;
+const stem = (w) => (/[a-z]{4}/.test(w) ? w.replace(/ies$/, "y").replace(/(?:ing|ed|es|(?<!s)s|e)$/, "") : w);
+/** Stems of every verb that asks for the same kind of work as `verb`. */
+const kinOf = (verb) => new Set(VERBS.filter((g) => g.includes(verb)).flat().map(stem));
+const koVerbOf = (w) => KO_VERBS.find((v) => w.startsWith(v));
 
-  const minInst = Math.max(floorInst, Math.min(minInstStd, Math.round(baseRelaxedInst * scaleInst)));
-  const minSt = Math.max(floorSt, Math.min(minStStd, Math.round(baseRelaxedSt * scaleSt)));
-  return installs >= minInst && stars >= minSt;
-}
-
-/** Mostly Han characters. Korean or English text that quotes a few is not. */
-function isChinese(s) {
-  const text = String(s ?? "");
-  const count = (re) => (text.match(re) ?? []).length;
-  return count(/\p{Script=Han}/gu) > count(/\p{L}/gu) / 2;
-}
-
-function findQualifiedInPool(pool, { text, tokens, rawPrompt, flat, rarePool, phrasePool, allowNamed }) {
-  if (pool.length === 0) return null;
-
-  // A one-word skill name ("research", "health") is only evidence when the word
-  // is rare among skills; otherwise any prompt on the topic would "name" it.
-  const rareLimit = Math.max(3, Math.ceil(rarePool.length * 0.015));
-  const isRare = (word) => {
-    const re = new RegExp(word, "i");
-    let n = 0;
-    for (const e of rarePool) {
-      if (!re.test(String(e.name ?? "")) && !re.test(String(e.description ?? ""))) continue;
-      if (tokenize(`${e.name} ${e.description}`).includes(word) && ++n > rareLimit) return false;
-    }
-    return true;
-  };
-
-  // A synonym phrase shared by many skills ("data analysis") identifies none.
-  let phraseCounts = null;
-  const isDistinctivePhrase = (key) => {
-    if (!phraseCounts) {
-      phraseCounts = new Map();
-      for (const e of phrasePool) {
-        for (const k of new Set((e.search_terms ?? []).map((t) => normalizeWords(t).join(" ")))) {
-          phraseCounts.set(k, (phraseCounts.get(k) ?? 0) + 1);
-        }
-      }
-    }
-    return (phraseCounts.get(key) ?? 0) <= 3;
-  };
-
-  // Several skills can qualify (three "shadcn" skills do). Among the top-ranked
-  // qualifiers serve the one a chef would: human-verified, else most installed.
-  const qualified = [];
-  for (const r of rank(pool, text, { limit: 25 })) {
-    const reasons = r.reasons.filter((t) => tokens.has(t));
-    if (reasons.length < 2) continue;
-
-    let named = false;
-    if (allowNamed) {
-      // Name words as written (incl. filler: "figure-it-out") vs the meaningful
-      // ones ("figure"). Dropping filler must not turn a three-word name into a
-      // one-word name that any prompt containing "figure" satisfies.
-      const rawName = [...new Set(normalizeWords(r.entry.name).filter((w) => w.length >= 2))];
-      const nameWords = [...new Set(tokenize(r.entry.name))].filter((w) => !PROACTIVE_IGNORE.has(w));
-      const hits = nameWords.filter((w) => tokens.has(w)).length;
-      // Matched terms that are NOT just the name: evidence from the description
-      // or synonyms that the prompt is about what the skill does.
-      const extra = reasons.filter((t) => !nameWords.includes(t)).length;
-      named =
-        nameWords.length >= 2
-          ? hits === nameWords.length ||
-            (hits >= 2 && hits >= Math.ceil(nameWords.length / 2) && extra >= 1)
-          : nameWords.length === 1 &&
-            hits === 1 &&
-            rawName.every((w) => rawPrompt.has(w)) &&
-            isRare(nameWords[0]);
-    }
-
-    // Contiguous, at a word start — scattered words are coincidence. No
-    // trailing boundary, so Korean particles still match ("이메일 초안을").
-    const phrase = (r.entry.search_terms ?? []).some((term) => {
-      const words = normalizeWords(term);
-      const key = words.join(" ");
-      // Two English words can mean another trade's thing ("sample size" in a clinical
-      // trial is not A/B testing), so a third matched word must back them up. Korean
-      // prompts rarely share more with an English entry; there the phrase stands alone.
-      const backed =
-        words.length > 2 || /[가-힣]/.test(key) || reasons.some((t) => !words.includes(t));
-      return words.length >= 2 && backed && flat.includes(` ${key}`) && isDistinctivePhrase(key);
-    });
-
-    // A skill written in Chinese serves Chinese products (Lark): only when asked for by name.
-    if (named || (phrase && (!isChinese(r.entry.description) || isChinese(text)))) qualified.push({ entry: r.entry, reasons });
-  }
-  qualified.sort(
-    (a, b) =>
-      Number(Boolean(b.entry.verified)) - Number(Boolean(a.entry.verified)) ||
-      (b.entry.installs ?? 0) - (a.entry.installs ?? 0)
+/**
+ * The clauses that ask for work, as { ko, verb, kin, words, points } with the verb left out of an
+ * English clause's words, and `said`: the words of every clause, for a request that points back.
+ */
+function workRequests(text) {
+  const out = [];
+  const said = [];
+  const clauses = [...text.matchAll(/([^.,;:!?\n]+|(?<=\d)[.,](?=\d))([.,;:!?\n]|$)/g)].flatMap(([, body, end]) =>
+    body.split(THOUGHTS).map((part) => [part, end, KO_REQUEST.test(normalizeWords(body).join(" "))])
   );
-  return qualified[0] ?? null;
+  for (const [body, end, asks] of clauses) {
+    const words = normalizeWords(body).map((w) => FORMATS[w] ?? w);
+    const flat = words.join(" ");
+    if (CODE.test(body) || words.some((w) => isCodeWord(w))) continue;
+    said.push(words);
+    if (/[가-힣]/.test(flat)) {
+      const verb = (KO_REQUEST.exec(flat) ?? (asks && KO_ALSO.exec(flat)))?.[1] ?? (KO_NEED.test(flat) ? "만들" : undefined);
+      if (verb) out.push({ ko: true, verb, kin: kinOf(verb), words, points: words.length < 3 || words.some((w) => KO_POINTS.test(w)) });
+      continue;
+    }
+    const lead = flat.replace(/ (?:set|list|couple|bunch|series|draft|version) of /, " ").replace(EN_NEED, "make ").replace(EN_LEAD, "");
+    const ask = lead.replace(/ (?:please|pls|thanks|thank you|for me|now|asap)$/, "");
+    if (end === "?" && lead === flat) continue;
+    const [verb, ...rest] = ask.split(" ");
+    if (VERBS.some((g) => g.includes(verb))) {
+      out.push({ ko: false, verb, kin: kinOf(verb), words: rest, points: rest.slice(0, 2).some((w) => EN_POINTS.has(w)) });
+    }
+  }
+  return { requests: out, said };
+}
+
+/** Indexes of the words where phrase is the object of the clause, or null. */
+function objectAt(phrase, clause) {
+  // "채용 공고" is also written 채용공고.
+  return findObject(phrase, clause) ?? (clause.ko && phrase.length > 1 ? findObject([phrase.join("")], clause) : null);
+}
+
+function findObject(phrase, { ko, words }) {
+  // One word stands for the whole object, so it must be that word: "words" is not Word.
+  const same = (p, w) => (phrase.length === 1 ? p === w : stem(p) === stem(w));
+  // A Korean compound ends in its kind: 용역계약서 is a 계약서.
+  const at = (p, w) => (p.length > 2 ? w.indexOf(p) : w.startsWith(p) ? 0 : -1);
+  const hit = (p, w) => (ko ? at(p, w) >= 0 && KO_TAIL.test(w.slice(at(p, w) + p.length)) : same(p, w));
+  for (let i = 0; i + phrase.length <= words.length; i++) {
+    if (!phrase.every((p, k) => hit(p, words[i + k]))) continue;
+    let end = i + phrase.length;
+    while (!ko && EN_FORMAT.has(words[end])) end++;
+    const next = words[end] ?? "";
+    let isObject;
+    if (ko) {
+      isObject = /로$/.test(words[i + phrase.length - 1]) || KO_AFTER.test(next) || koVerbOf(next) !== undefined;
+    } else {
+      const link = words.slice(0, i).findLast((w) => EN_ASIDE.has(w) || EN_BACK.has(w));
+      isObject = (next === "" || EN_AFTER.has(next)) && !EN_ASIDE.has(link);
+    }
+    if (isObject) return phrase.map((_, k) => i + k);
+  }
+  return null;
+}
+
+/** Does a clause mention the phrase as a thing of its own ("the NDA", "계약서를"), not as part of another ("the contract page")? */
+function mentions(phrase, words, ko) {
+  const [last] = phrase.slice(-1);
+  if (ko) return words.some((w) => /^(?:을|를|이|가|은|는|도|랑|이랑|로|으로)$/.test(w.slice(w.indexOf(last) + last.length)) && w.includes(last)) && phrase.every((p) => words.some((w) => w.includes(p)));
+  return objectAt(phrase, { ko, words }) !== null;
 }
 
 /**
- * The single skill worth suggesting for `prompt`, or null (the common case).
- * `skip(entry)` lets the caller exclude installed / declined / recently-shown
- * entries. Returns { entry, reasons } with reasons = matched terms.
- *
- * Uses a two-pass strategy:
- *   1. Standard quality pool (minInstalls/minStars) first — preserves original
- *      rareLimit and Top-25 ranking without long-tail noise.
- *   2. Relaxed long-tail pool ONLY when Pass 1 finds nothing — requires either
- *      a distinctive multi-word synonym phrase OR an active repetition context
- *      (`relaxed: true`).
+ * May this one search term stand for the skill? Only on a role pick, and only a term the skill is
+ * about: in its name or title, or used twice in its description ("pdf", not the "image" inside one).
+ * Descriptions are in English, so a Korean term needs the title or a request to make the thing.
  */
-export function pickSuggestion(entries, prompt, { skip = () => false, relaxed = false, ...over } = {}) {
-  const opts = { ...PROACTIVE_DEFAULTS, ...over };
-  // A long prompt is usually pasted logs/code; its vocabulary matches anything.
-  // URLs carry words ("docs.google.com") that say nothing about the task.
-  const text = String(prompt ?? "")
-    .replace(/https?:\/\/\S+/g, " ")
-    .slice(0, opts.maxPromptChars);
-  const tokens = new Set(tokenize(text).filter((t) => !PROACTIVE_IGNORE.has(t)));
-  if (tokens.size < 2) return null;
-  const flat = ` ${normalizeWords(text).join(" ")}`;
-  const rawPrompt = new Set(normalizeWords(text));
+function standsAlone(term, entry, verb) {
+  if (!entry.titles) return false;
+  if (normalizeWords([entry.name, ...entry.titles].join(" ")).includes(term)) return true;
+  if (/[가-힣]/.test(term)) return VERBS[0].includes(verb);
+  return normalizeWords(entry.description).filter((w) => w.startsWith(term)).length >= 2;
+}
 
-  // Pass 1: standard quality pool
-  const standardPool = entries.filter(
-    (e) => isProactiveQuality(e, opts, { relaxed: false }) && !skip(e)
+/**
+ * For a chatty prompt, where the request alone names too little. A role pick fits when all words of
+ * one of its terms were said, and the request either points back ("our supplier sent an NDA. Can you
+ * review it?") or asks for the last word of the term ("a customer is furious. Draft a reply").
+ */
+function pickFromContext(entries, requests, said) {
+  const spoken = new Set(said.flat().map(stem));
+  const out = [];
+  for (const entry of entries) {
+    if (!entry.titles) continue;
+    let best = null;
+    for (const r of requests) {
+      for (const term of [entry.name, ...(entry.search_terms ?? []), ...entry.titles]) {
+        const words = normalizeWords(term).filter((w) => !EN_FILLER.has(w));
+        const verbAt = words.findIndex((w) => r.kin.has(stem(koVerbOf(w) ?? w)));
+        const object = words.filter((_, i) => i !== verbAt);
+        if (object.length === 0) continue;
+        const back = r.points && (verbAt >= 0 || (words.length === 1 && !GLANCE.has(r.verb) && !VERBS[0].includes(r.verb) && standsAlone(words[0], entry, r.verb)));
+        const fits = back
+          ? said.some((ws) => ws !== r.words && mentions(object, ws, r.ko))
+          : object.length > 1 && object.every((w) => spoken.has(stem(w))) && objectAt(object.slice(-1), r);
+        if (fits && words.length > (best?.size ?? 0)) best = { size: words.length, reasons: words };
+      }
+    }
+    if (best) out.push({ entry, ...best });
+  }
+  return out;
+}
+
+/**
+ * Trusted skills that fit a plain work request, best first; [] for anything else.
+ * Best = most words of the request explained, then role picks.
+ */
+export function pickForWork(entries, prompt) {
+  const text = String(prompt ?? "").replace(/https?:\/\/\S+/g, " ").slice(0, MAX_PROMPT_CHARS);
+  const { requests: all, said } = workRequests(text);
+  const requests = all.slice(0, 5); // a pasted list of requests must not slow the hook
+  if (requests.length === 0) return [];
+  const out = [];
+  for (const entry of entries) {
+    let best = null;
+    for (const r of requests) {
+      const covered = new Set();
+      for (const term of [entry.name, ...(entry.search_terms ?? []), ...(entry.titles ?? [])]) {
+        const words = normalizeWords(term).filter((w) => !EN_FILLER.has(w));
+        // A role pick's verb may be reworded ("write" for "draft"); any other skill must use the same one.
+        const verbAt = words.map((w) => koVerbOf(w) ?? w).findIndex((w) => (entry.titles ? r.kin.has(stem(w)) : w === r.verb));
+        const object = words.filter((_, i) => i !== verbAt);
+        // "contract review" + "review this contract", or the phrase as it stands. "Write an
+        // email" or "make a service" alone says too little: anyone may want one, for any reason.
+        const enough = object.length > 1 || (object.length === 1 && !VERBS[0].includes(r.verb));
+        const viaVerb = verbAt >= 0 && enough ? objectAt(object, r) : null;
+        const whole = (words.length > 1 && !GLANCE.has(r.verb)) || (words.length === 1 && standsAlone(words[0], entry, r.verb));
+        for (const i of viaVerb ?? (whole ? objectAt(words, r) : null) ?? []) covered.add(i);
+        if (viaVerb) covered.add(-1);
+      }
+      if (covered.size > (best?.size ?? 0)) {
+        best = { size: covered.size, reasons: [...covered].map((i) => (i < 0 ? r.verb : r.words[i])) };
+      }
+    }
+    if (best) out.push({ entry, ...best });
+  }
+  if (out.length === 0) out.push(...pickFromContext(entries, requests, said.slice(0, 12)));
+  const named = (o) => normalizeWords(o.entry.name).filter((w) => o.reasons.includes(w)).length;
+  return out.sort(
+    (a, b) => b.size - a.size || Number(Boolean(b.entry.titles)) - Number(Boolean(a.entry.titles)) || named(b) - named(a)
   );
-  const standardHit = findQualifiedInPool(standardPool, {
-    text,
-    tokens,
-    rawPrompt,
-    flat,
-    rarePool: standardPool,
-    phrasePool: standardPool,
-    allowNamed: true,
-  });
-  if (standardHit) return standardHit;
-
-  // Pass 2: relaxed long-tail pool (only on distinctive phrase or active repetition)
-  const relaxedPool = entries.filter(
-    (e) =>
-      !isProactiveQuality(e, opts, { relaxed: false }) &&
-      isProactiveQuality(e, opts, { relaxed: true }) &&
-      !skip(e)
-  );
-  if (relaxedPool.length === 0) return null;
-
-  const combinedPool = [...standardPool, ...relaxedPool];
-  return findQualifiedInPool(relaxedPool, {
-    text,
-    tokens,
-    rawPrompt,
-    flat,
-    rarePool: combinedPool,
-    phrasePool: combinedPool,
-    allowNamed: Boolean(relaxed),
-  });
 }

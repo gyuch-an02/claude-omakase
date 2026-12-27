@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { gzipSync } from "node:zlib";
-import { install, isWindowsSafe, uninstall } from "./code-skills.js";
+import { install, isWindowsSafe } from "./code-skills.js";
 import type { Entry } from "../types.js";
 
 const entry = (overrides: Partial<Entry> = {}): Entry => ({
@@ -240,17 +240,6 @@ test("install: rejects a '.' id (which would target the skills root itself)", as
   });
 });
 
-test("uninstall: rejects a '.' id so it can't wipe the entire skills root", async () => {
-  await withSkillsDir(async (dir) => {
-    await import("node:fs").then(({ mkdirSync, writeFileSync }) => {
-      mkdirSync(join(dir, "keep-me"), { recursive: true });
-      writeFileSync(join(dir, "keep-me", "SKILL.md"), "x", "utf8");
-    });
-    assert.throws(() => uninstall("."), /unsafe skill id/);
-    assert.equal(existsSync(join(dir, "keep-me")), true, "other skills must survive");
-  });
-});
-
 test("install: rejects an empty path segment in the id", async () => {
   await withSkillsDir(async () => {
     await assert.rejects(install(entry({ id: "a//b" })), /unsafe skill id/);
@@ -370,10 +359,19 @@ const community = (overrides: Partial<Entry> = {}): Entry =>
     ...overrides,
   });
 
+// Each mock is another commit: listings are remembered by commit.
+let commits = 0;
+const newCommit = (): string => String(++commits).padStart(40, "0");
+const isLsRefs = (url: string): boolean => url.endsWith("/git-upload-pack");
+const lsRefs = (commit: string): Response =>
+  new Response(`0032${commit} HEAD\n0041${"e".repeat(40)} refs/heads/main-old\n003d${commit} refs/heads/main\n0000`);
+
 function mockGithub(tree: unknown, { status = 200, body = "", headers = {} }: { status?: number; body?: string; headers?: Record<string, string> } = {}): () => void {
   const original = globalThis.fetch;
+  const commit = newCommit();
   globalThis.fetch = async (input) => {
     const url = String(input);
+    if (isLsRefs(url)) return lsRefs(commit);
     if (url.startsWith("https://api.github.com/")) {
       return new Response(JSON.stringify({ tree }), { status, headers });
     }
@@ -442,8 +440,10 @@ test("install: past GitHub's hourly limit the file list comes from the repo arch
       b.write(body);
       return Buffer.concat([h, b]);
     };
+    const commit = newCommit();
     const archive = gzipSync(
       Buffer.concat([
+        tar("pax_global_header", `52 comment=${commit}\n`, "g"),
         tar("repo-HEAD/skills/pdf/", "", "5"),
         tar("repo-HEAD/skills/pdf/SKILL.md", "a".repeat(700)),
         tar("repo-HEAD/skills/pdf/run.sh", "x", "0", "0000755"),
@@ -455,16 +455,25 @@ test("install: past GitHub's hourly limit the file list comes from the repo arch
       ])
     );
     const original = globalThis.fetch;
-    globalThis.fetch = async (input) => {
-      const url = String(input);
-      if (url.startsWith("https://api.github.com/")) return new Response("{}", { status: 403 });
-      return new Response(url.startsWith("https://codeload.github.com/acme/skills/tar.gz/HEAD") ? archive : "body");
-    };
     try {
-      const res = await install(community());
-      assert.equal(res.warning, undefined);
-      assert.deepEqual(Object.keys(res.hashes).sort(), ["SKILL.md", long, "run.sh"].sort());
-      assert.ok(process.platform === "win32" || statSync(join(dir, "demo-skill", "run.sh")).mode & 0o100);
+      // Also when the branch can't be looked up: the archive names its commit.
+      for (const known of [true, false]) {
+        const raw: string[] = [];
+        globalThis.fetch = async (input) => {
+          const url = String(input);
+          if (isLsRefs(url)) return known ? lsRefs(commit) : new Response("", { status: 503 });
+          if (url.startsWith("https://api.github.com/")) return new Response("{}", { status: 403 });
+          if (url === `https://codeload.github.com/acme/skills/tar.gz/${known ? commit : "HEAD"}`) return new Response(archive);
+          raw.push(url);
+          return new Response("body");
+        };
+        const res = await install(community(), { force: true });
+        assert.equal(res.warning, undefined);
+        assert.equal(res.commit, commit);
+        assert.ok(raw.length === 3 && raw.every((u) => u.includes(`/acme/skills/${commit}/`)), raw.join());
+        assert.deepEqual(Object.keys(res.hashes).sort(), ["SKILL.md", long, "run.sh"].sort());
+        assert.ok(process.platform === "win32" || statSync(join(dir, "demo-skill", "run.sh")).mode & 0o100);
+      }
     } finally {
       globalThis.fetch = original;
     }
@@ -519,7 +528,9 @@ test("install: an already percent-encoded catalog URL is not encoded twice", asy
   await withSkillsDir(async () => {
     const original = globalThis.fetch;
     const urls: string[] = [];
+    const commit = newCommit();
     globalThis.fetch = async (input) => {
+      if (isLsRefs(String(input))) return new Response(`0040${commit} refs/heads/release/v1\n0000`);
       urls.push(String(input));
       return String(input).startsWith("https://api.github.com/")
         ? new Response(JSON.stringify({ tree: [{ path: "SKILL.md", mode: "100644", type: "blob", size: 1 }] }))
@@ -529,8 +540,51 @@ test("install: an already percent-encoded catalog URL is not encoded twice", asy
       const source = "https://raw.githubusercontent.com/acme/skills/release%2Fv1/Evidence%20Insight/a/SKILL.md";
       const res = await install(community({ install: { skill_files: [{ source, target: "SKILL.md" }] } }));
       assert.equal(res.warning, undefined);
-      assert.match(urls[0]!, /trees\/release%2Fv1%3AEvidence%20Insight%2Fa\?/);
-      assert.match(urls[1]!, /\/release\/v1\/Evidence%20Insight\/a\/SKILL\.md$/);
+      assert.ok(urls[0]!.includes(`trees/${commit}%3AEvidence%20Insight%2Fa?`), urls[0]);
+      assert.ok(urls[1]!.endsWith(`/${commit}/Evidence%20Insight/a/SKILL.md`), urls[1]);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
+
+test("install: every file comes from the commit the branch pointed at when the install began", async () => {
+  await withSkillsDir(async () => {
+    const original = globalThis.fetch;
+    const raw = (path: string) => `https://raw.githubusercontent.com/acme/skills/${path}`;
+    const [head, tagged] = [newCommit(), newCommit()];
+    let urls: string[] = [];
+    let moved = 0;
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      // The branch moves after each look at it.
+      if (isLsRefs(url)) {
+        return String(init?.body).includes("refs/tags/v1")
+          ? new Response(`006e${"a".repeat(40)} refs/tags/v1 peeled:${tagged}\n0000`)
+          : lsRefs(moved++ === 0 ? head : newCommit());
+      }
+      urls.push(url);
+      return url.startsWith("https://api.github.com/")
+        ? new Response(JSON.stringify({ tree: ["SKILL.md", "a.py", "b.py"].map((path) => ({ path, mode: "100644", type: "blob", size: 1 })) }))
+        : new Response("x");
+    };
+    const at = async (e: Entry) => {
+      urls = [];
+      return (await install(e)).commit;
+    };
+    const file = (source: string) => ({ install: { skill_files: [{ source, target: "SKILL.md" }] } });
+    try {
+      assert.equal(await at(community()), head);
+      assert.equal(moved, 1, "looked up once");
+      assert.equal(urls.length, 4);
+      assert.ok(urls.every((u) => u.includes(head)), urls.join());
+
+      assert.equal(await at(entry({ id: "tag", ...file(raw("v1/a/SKILL.md")) })), tagged, "an annotated tag is not a commit");
+      assert.deepEqual(urls, [raw(`${tagged}/a/SKILL.md`)]);
+
+      const pinned = "b".repeat(40);
+      assert.equal(await at(entry({ id: "pinned", ...file(raw(`${pinned}/SKILL.md`)) })), pinned);
+      assert.equal(await at(entry({ id: "elsewhere" })), undefined, "not on GitHub: installed, no commit to note");
     } finally {
       globalThis.fetch = original;
     }

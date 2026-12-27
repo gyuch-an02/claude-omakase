@@ -74,40 +74,58 @@ export function loadCatalogEntries() {
   }
 }
 
-const HOOK_INDEX_VERSION = 1;
-const HOOK_INDEX_MIN_INSTALLS = 50;
-const HOOK_INDEX_MIN_STARS = 20;
+const HOOK_INDEX_VERSION = 3;
 
-function projectHookEntry(e) {
-  const out = {
-    id: e.id,
-    name: e.name,
-    description: e.description,
-  };
-  if (Array.isArray(e.tags) && e.tags.length > 0) out.tags = e.tags;
-  if (e.category) out.category = e.category;
-  if (Array.isArray(e.search_terms) && e.search_terms.length > 0) out.search_terms = e.search_terms;
-  if (e.verified) out.verified = true;
-  if (typeof e.installs === "number" && e.installs > 0) out.installs = e.installs;
-  if (typeof e.stars === "number" && e.stars > 0) out.stars = e.stars;
-  return out;
+/** From a repository of Anthropic's that src/adapters/anthropic-repos.ts lists itself; an upstream's "official" badge is not that. */
+const isAnthropicWork = (e) =>
+  e.source?.adapter === "anthropic-repos" && /\/anthropics\/(skills|knowledge-work-plugins)\//.test(e.source.origin ?? "");
+
+/**
+ * Role picks: skill id -> its plain titles, English and Korean. profiles/ lies beside hooks/
+ * in the package and the plugin, and inside the hooks folder of a manual install.
+ */
+function rolePicks() {
+  const picks = {};
+  try {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const dir = [join(here, "profiles"), join(here, "..", "profiles")].find((d) => existsSync(d));
+    for (const f of readdirSync(dir)) {
+      if (!f.endsWith(".json")) continue;
+      const p = loadJson(join(dir, f), {});
+      for (const id of p.recommend ?? []) picks[id] = [...(picks[id] ?? []), ...(p.titles?.[id]?.split(" · ") ?? [])];
+    }
+  } catch {
+    /* no profiles here */
+  }
+  return picks;
 }
 
 /**
- * Load a compact, mtime+size-validated derived index of the catalog for hooks.
- * Contains ONLY starter-pack entries and proactive-eligible entries
- * (verified || installs >= 50 && stars >= 20) with the 9 fields hooks read,
- * cutting per-prompt parse payload by ~15x (~8 MB -> ~500 KB) with identical
- * retrieval results. Falls back cleanly if the index cannot be read/written.
+ * The skills the prompt hook may offer unasked: role picks, human-verified skills and
+ * Anthropic's own work skills (docs/adr/0003), with only the fields it reads.
+ */
+export function trustedEntries(entries) {
+  const picks = rolePicks();
+  return entries
+    .filter((e) => e?.id && (e.verified || picks[e.id] || isAnthropicWork(e)))
+    .map(({ id, name, description, verified, installs, search_terms }) => ({
+      id, name, description, verified, installs, search_terms, titles: picks[id],
+    }));
+}
+
+/**
+ * Load a compact, mtime+size-validated derived index of the catalog for hooks: the
+ * starter pack and the trusted entries, so a prompt does not parse the multi-MB catalog.
+ * Falls back cleanly if the index cannot be read/written.
  */
 export function loadHookCatalogIndex() {
   const p = catalogPath();
-  if (!p) return { starterPack: [], proactive: [] };
+  if (!p) return { starterPack: [], trusted: [] };
   let st;
   try {
     st = statSync(p);
   } catch {
-    return { starterPack: [], proactive: [] };
+    return { starterPack: [], trusted: [] };
   }
 
   const idxFile = join(stateDir(), "catalog-hook-index.json");
@@ -119,34 +137,26 @@ export function loadHookCatalogIndex() {
     cached.mtimeMs === st.mtimeMs &&
     cached.size === st.size &&
     Array.isArray(cached.starterPack) &&
-    Array.isArray(cached.proactive)
+    Array.isArray(cached.trusted)
   ) {
-    return { starterPack: cached.starterPack, proactive: cached.proactive };
+    return { starterPack: cached.starterPack, trusted: cached.trusted };
   }
 
   const entries = loadCatalogEntries();
-  const starterPack = [];
-  const proactive = [];
-  for (const e of entries) {
-    if (!e || !e.id) continue;
-    const isPack = Array.isArray(e.tags) && e.tags.includes("starter-pack");
-    const isProactive =
-      Boolean(e.verified) ||
-      ((e.installs ?? 0) >= HOOK_INDEX_MIN_INSTALLS && (e.stars ?? 0) >= HOOK_INDEX_MIN_STARS);
-    if (isPack) starterPack.push({ id: e.id, name: e.name, tags: e.tags });
-    if (isProactive) proactive.push(projectHookEntry(e));
-  }
-
+  const starterPack = entries
+    .filter((e) => e?.id && Array.isArray(e.tags) && e.tags.includes("starter-pack"))
+    .map(({ id, name, tags }) => ({ id, name, tags }));
+  const trusted = trustedEntries(entries);
   writeStateAtomic(idxFile, {
     version: HOOK_INDEX_VERSION,
     sourcePath: p,
     mtimeMs: st.mtimeMs,
     size: st.size,
     starterPack,
-    proactive,
+    trusted,
   });
 
-  return { starterPack, proactive };
+  return { starterPack, trusted };
 }
 
 /**
@@ -245,6 +255,24 @@ export function installedSkillNames() {
 export function isInstalled(entry, names) {
   return (
     names.has(String(entry.id).toLowerCase()) || names.has(String(entry.name ?? "").toLowerCase())
+  );
+}
+
+/**
+ * Does the user have this skill, or one with the same name words, under any install name?
+ * "legal-review-contract" and "contract-review" are both twins of "review-contract".
+ */
+export function hasTwin(entry, names) {
+  const words = (s) => String(s ?? "").toLowerCase().replace(/-skill-md$/, "").split(/[-_\s]+/);
+  const own = words(entry.name);
+  const key = [...own].sort().join("-");
+  return (
+    isInstalled(entry, names) ||
+    [...names].some((n) => {
+      const w = words(n);
+      const same = (part) => part.length === own.length && [...part].sort().join("-") === key;
+      return same(w.slice(-own.length)) || (own.length > 1 && same(w.slice(0, own.length)));
+    })
   );
 }
 
@@ -608,13 +636,6 @@ export function removeSkillUsageState(skillId) {
     delete prune[id];
     writeStateAtomic(pruneFile(), prune);
   }
-}
-
-/** True when PostToolUse recently detected a recurring workflow pattern. */
-export function hasRecentRepetition(now = Date.now(), windowMs = 15 * 60 * 1000) {
-  const rep = loadJson(join(stateDir(), "repetition.json"), null);
-  const ts = Number(rep?.lastRepetitionAt) || 0;
-  return ts > 0 && now - ts >= 0 && now - ts <= windowMs;
 }
 
 export function installedReceiptsDir() {

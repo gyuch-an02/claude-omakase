@@ -1,6 +1,6 @@
 {
   "name": "claude-omakase",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "An omakase chef for your Claude skills: picks the one that fits, installs it after your yes, and checks the ones you already have.",
   "license": "MIT",
   "type": "module",
@@ -14,17 +14,19 @@
     "dist",
     "skills",
     "hooks",
+    "!hooks/*.test.mjs",
+    "!hooks/*.d.mts",
     "profiles",
     "handpicked",
     "catalog.json",
     "install.sh",
-    "assets",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json && node scripts/unpack-catalog.mjs",
-    "build:catalog": "node --enable-source-maps scripts/build-catalog.mjs",
+    "build": "node scripts/build.mjs && node scripts/unpack-catalog.mjs",
+    "prepack": "npm run build && node scripts/unpack-catalog.mjs --compact",
+    "build:catalog": "node --import tsx scripts/build-catalog.mjs",
     "enrich:catalog": "node --enable-source-maps scripts/enrich-catalog.mjs",
     "generate:when": "node scripts/generate-when.mjs",
     "eval:v1": "node --import tsx scripts/eval-v1.mjs",
@@ -33,7 +35,7 @@
     "bench:hooks": "node scripts/bench-hooks.mjs",
     "scaffold:adapter": "node scripts/scaffold-adapter.mjs",
     "test:adapter": "node --enable-source-maps scripts/test-adapter.mjs",
-    "dev": "tsc -w -p tsconfig.json",
+    "dev": "tsc -w --noEmit",
     "start": "node dist/server.js",
     "lint": "eslint src scripts hooks evals",
     "pretest": "node scripts/unpack-catalog.mjs",
@@ -42,26 +44,26 @@
     "web:server:dev": "node --import tsx/esm --no-warnings src/web-server.ts",
     "web:dev": "concurrently -n api,ui -c blue,green \"npm run web:server:dev\" \"npm --prefix web run dev\"",
     "web:build": "npm run build && npm --prefix web run build",
-    "web:start": "node dist/web-server.js",
+    "web:start": "npm run web:server:dev",
     "web:install": "npm --prefix web install"
-  },
-  "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.0.4",
-    "cors": "^2.8.6",
-    "express": "^5.2.1",
-    "zod": "^3.23.8"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
+    "@modelcontextprotocol/sdk": "^1.0.4",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/node": "^22.10.2",
     "concurrently": "^9.2.5",
+    "cors": "^2.8.6",
+    "esbuild": "^0.28.2",
     "eslint": "^9.17.0",
+    "express": "^5.2.1",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
-    "typescript-eslint": "^8.74.0"
+    "typescript-eslint": "^8.74.0",
+    "zod": "^3.23.8"
   },
+  "overrides": {},
   "engines": {
     "node": ">=20.12"
   },

@@ -2,7 +2,7 @@ import { existsSync, lstatSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { claudeCodeSkillsDir, installedRecordsDir } from "../paths.js";
-import { backupSkill, isSafeId, localChanges, plainFsError } from "../installer/code-skills.js";
+import { assertSafeId, backupSkill, isSafeId, localChanges, plainFsError } from "../installer/code-skills.js";
 import { readReceipt } from "./install-skill.js";
 import { isInternalSkillId } from "../internal-skills.js";
 import { removeSkillUsageState } from "../../hooks/_shared.mjs";
@@ -43,6 +43,7 @@ export async function handle(
   removed_receipt: string | null;
   backup_dir?: string;
 }> {
+  assertSafeId(args.id);
   const skillDir = join(claudeCodeSkillsDir(), args.id);
   const receiptPath = join(installedRecordsDir(), `${args.id}.json`);
   const removedDir = lstatSync(skillDir, { throwIfNoEntry: false }) ? skillDir : null;

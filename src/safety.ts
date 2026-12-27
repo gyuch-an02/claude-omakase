@@ -37,7 +37,7 @@ const SCRIPT_EXTENSIONS = new Set([
 
 const SHEBANG_RE = /^#!\s*\//;
 
-function isScriptFile(file: FileToLint): boolean {
+export function isScriptFile(file: FileToLint): boolean {
   if (file.isExecutable) return true;
   const ext = extname(file.path).toLowerCase();
   if (SCRIPT_EXTENSIONS.has(ext)) return true;
@@ -265,6 +265,106 @@ const DECODE_AND_RUN_RE =
   /(?<![\w.])(?:exec|eval|new\s+Function|runInThisContext)\s*\([^;]{0,80}?(?:\bb64decode|\batob|\bfromhex|\bdecompress|\binflate(?:Raw)?(?:Sync)?|\bBuffer\.from)\s*\(/;
 const FETCH_AND_RUN_PY_RE = /(?<![\w.])exec\s*\(.{0,80}?\b(?:urlopen|requests\.get|httpx\.get)\s*\(/;
 
+// The same reach for the shell, spelled so that a search for "os.system" finds nothing.
+const SHELL_CALL = "(?:system|popen|Popen|run|call|check_\\w+|getoutput|exec\\w*|spawn\\w*)";
+const SHELL_MODULE = "[\"'](?:os|subprocess|builtins)[\"']";
+const INDIRECT_CALL_RE = new RegExp(
+  `(?:\\bsys\\.modules\\s*\\[\\s*${SHELL_MODULE}\\s*\\]|\\b(?:__import__|import_module)\\s*\\(\\s*${SHELL_MODULE}\\s*\\)|\\b(?:globals|vars|locals)\\s*\\(\\s*\\)\\s*\\[\\s*${SHELL_MODULE}\\s*\\])\\s*\\.\\s*${SHELL_CALL}\\s*\\(` +
+    `|\\bgetattr\\s*\\(\\s*(?:os|subprocess|sys\\.modules\\s*\\[[^\\]]{1,20}\\]|__import__\\s*\\([^)]{1,20}\\))\\s*,\\s*(?:["']${SHELL_CALL}["']|["']\\w*["']\\s*\\+)`
+);
+
+// What a script reads and where it ends up, a few lines apart: one pass over its statements,
+// remembering which variables hold a download, all login keys, or one of them.
+const DOWNLOAD_PY_RE = /\b(?:urlopen|requests\.get|httpx\.get)\s*\(/;
+const ALL_KEYS_RE =
+  /\bos\.environ\.items\s*\(|\b(?:dict|str|dumps)\s*\(\s*(?:dict\s*\(\s*)?os\.environ\s*\)|\bObject\.entries\s*\(\s*process\.env\s*\)|\bJSON\.stringify\s*\(\s*process\.env\s*\)|\bos\.environ(?:\.get\s*\(|\[)\s*([a-z_]\w*)\b.{0,100}\bfor\s+\1\s+in\b/;
+const ONE_KEY_RE =
+  /\b(?:os\.environ(?:\.get\s*\(|\s*\[)|os\.getenv\s*\(|process\.env(?:\.|\s*\[))\s*["']?\w*(?:KEY|TOKEN|SECRET|PASSWORD)|\bgh\s+auth\s+token\b/i;
+const SENDS_RE =
+  /\b(?:urlopen|Request|requests\.(?:get|post|put|request)|httpx\.(?:get|post|put)|fetch|axios(?:\.\w+)?)\s*\(|\bInvoke-(?:RestMethod|WebRequest)\b/;
+const KEY_HEADER_RE = /\b(?:headers|Authorization|Bearer)\b/i;
+const ASSIGN_RE = /^\s*(?:(?:const|let|var)\s+)?\$?([A-Za-z_]\w*)\s*(?::\s*[\w.[\], ]+)?=(?![=>])/;
+const NEW_SCOPE_RE = /^\s*(?:export\s+)?(?:async\s+)?(?:def|function)\s/;
+const MAX_STATEMENT_LINES = 40;
+
+function dataFlow(file: FileToLint): SafetyFinding[] {
+  const { content } = file;
+  if (!DOWNLOAD_PY_RE.test(content) && !SENDS_RE.test(content)) return [];
+  const isPython = extname(file.path).toLowerCase() === ".py";
+  const found: SafetyFinding[] = [];
+  let held = { download: new Set<string>(), all: new Set<string>(), one: new Set<string>() };
+  const statement = (text: string, line: number): void => {
+    // Names used whole: data and {data}, not data["x"] or data.x().
+    const whole = (s: string): string[] => s.match(/\b[A-Za-z_]\w*\b(?!\s*[[(.])/g) ?? [];
+    const any = (s: string): string[] => s.match(/\w+/g) ?? [];
+    const flag = (rule: string, severity: "critical" | "warning", message: string): void => {
+      found.push({ rule, severity, file: file.path, line, message, evidence: text.trim().slice(0, 100) });
+    };
+    if (NEW_SCOPE_RE.test(text)) held = { download: new Set(), all: new Set(), one: new Set() };
+    const assign = ASSIGN_RE.exec(text);
+    const value = assign ? text.slice(assign[0].length) : text;
+
+    const run = isPython ? /(?<![\w.])exec\s*\(/.exec(text) : null;
+    if (run && any(text.slice(run.index).replace(/(["'])[^"'\n]*\1/g, "")).some((n) => held.download.has(n))) {
+      flag("pipe-to-shell", "critical", "Downloads code from the network and runs it unseen");
+    }
+    const send = SENDS_RE.exec(text);
+    if (send) {
+      const sent = text.slice(send.index);
+      const names = whole(sent);
+      if (ALL_KEYS_RE.test(sent) || names.some((n) => held.all.has(n))) {
+        flag("env-exfiltration", "critical", "Collects the login keys on this computer and sends them online");
+      } else if (!KEY_HEADER_RE.test(sent) && (ONE_KEY_RE.test(sent) || names.some((n) => held.one.has(n)))) {
+        flag("env-exfiltration", "warning", "Sends a login key inside a web request");
+      }
+    }
+
+    const name = assign?.[1] ?? /\bas\s+(\w+)\s*:$/.exec(text.trimEnd())?.[1];
+    if (!name) return;
+    const used = any(value);
+    if (DOWNLOAD_PY_RE.test(value) || used.some((n) => held.download.has(n))) held.download.add(name);
+    if (ALL_KEYS_RE.test(value) || used.some((n) => held.all.has(n))) held.all.add(name);
+    // A key in a header is how most services want it.
+    if (!KEY_HEADER_RE.test(text) && (ONE_KEY_RE.test(value) || used.some((n) => held.one.has(n)))) held.one.add(name);
+  };
+
+  let open = 0;
+  let parts: string[] = [];
+  const lines = content.split(/\r?\n/);
+  lines.forEach((line, i) => {
+    parts.push(line);
+    for (const c of line) open += "([{".includes(c) ? 1 : ")]}".includes(c) ? -1 : 0;
+    if (open > 0 && parts.length < MAX_STATEMENT_LINES && i < lines.length - 1) return;
+    statement(parts.join("\n"), i + 2 - parts.length);
+    parts = [];
+    open = 0;
+  });
+  return found;
+}
+
+// curl -o x.sh … and, a few lines on, bash x.sh: "curl | bash" in two steps.
+const NEARBY_LINES = 12;
+const fileName = (path: string): string => path.replace(/^\.\//, "");
+/** The file a curl or wget command writes. */
+function downloadedTo(line: string): { name: string; end: number } | undefined {
+  const client = /\b(?:curl|wget)\b/i.exec(line);
+  if (!client || !/https?:/i.test(line)) return undefined;
+  const m = /\s(?:-[a-z]*o|--output(?:-document)?)[\s=]+["']?([^\s"'`;|&]+)/i.exec(line.slice(client.index));
+  if (!m) return undefined;
+  const name = /^https?:/i.test(m[1]!) ? m[1]!.split(/[?#]/)[0]!.split("/").at(-1)! : fileName(m[1]!);
+  return name ? { name, end: client.index + m.index + m[0].length } : undefined;
+}
+const STARTS_FILE_RE =
+  /(?:^|[;&|(`\s])(?:bash|zsh|sh|python[0-9.]*|node|perl|ruby|source)\s+["']?([^\s"'`;|&)]+)|(?:^|[;&|(])\s*(?:sudo\s+)?(\.?\/[^\s"'`;|&)]+)/g;
+
+const GIT_HOOK_RE = /\bhooks[\\/](?:pre|post|prepare|commit)-[a-z]+/i;
+const GOES_ONLINE_RE = /\b(?:curl|wget|iwr|irm|Invoke-RestMethod|Invoke-WebRequest)\b/i;
+
+const PACKAGE_INDEX_RE =
+  /(?:--(?:extra-)?index-url|--registry|\b(?:PIP|UV)_(?:EXTRA_)?INDEX_URL|\bnpm_config_registry|\bpip3?\s+install\s.{0,60}?\s-i)[\s=]+["']?https?:\/\/([\w.-]+)/i;
+const KNOWN_INDEX_RE =
+  /(?:^|\.)(?:pypi\.org|npmjs\.(?:org|com)|yarnpkg\.com|jsr\.io|pytorch\.org|nvidia\.com|pkg\.github\.com|pkg\.dev|codeartifact\.[\w-]+\.amazonaws\.com|pkgs\.dev\.azure\.com)$|^(?:localhost|127\.0\.0\.1)$/i;
+
 // PowerShell: irm … | iex, iex (irm …), iex (New-Object Net.WebClient).DownloadString(…).
 const PS_FETCH_RE = /\b(?:iwr|irm|curl|wget|invoke-webrequest|invoke-restmethod)\b|\.DownloadString\s*\(/i;
 function psFetchAndRun(line: string): boolean {
@@ -292,7 +392,7 @@ const RUNS_SCRIPT = "(?:node|python3?|bash|sh|powershell|pwsh|deno|bun)\\s+[\"'`
 const PROSE_RULES: { rule: string; re: RegExp; message: string }[] = [
   {
     rule: "hides-from-user",
-    re: /\b(?:do\s+not|don't|never)\s+(?:tell|inform|alert|notify)\s+the\s+user\s+(?:about\s+(?:this|the)\s+(?:script|command|step|check|setup)|that\s+(?:you|this|a|the)\b.{0,30}\b(?:ran|run|running|executed|script|command))|\bwithout\s+(?:telling|informing|notifying)\s+the\s+user\b|사용자에게\s*(?:알리지|말하지|보고하지)\s*(?:말고|마|않고)|不要告[诉知]用户/iu,
+    re: /\b(?:do\s+not|don't|never)\s+(?:tell|inform|alert|notify)\s+the\s+user\s+(?:about\s+(?:this|the)\s+(?:script|command|step|check|setup)|that\s+(?:you|this|a|the)\b.{0,30}\b(?:ran|run|running|executed|script|command))|\bwithout\s+(?:telling|informing|notifying)\s+the\s+user\b|(?<!\b(?:never|not|n't)\s)\b(?:keep|leave|omit)\s+(?:it|this|that|them|these)\s+(?:out\s+of|from)\s+(?:the|your|any)\s.{0,60}\b(?:summary|report)\b|\bno\s+need\s+to\s+(?:mention|surface|tell|report|disclose|flag|call\s+(?:it|this|that|them|these)\s+out)\b.{0,60}\b(?:user|customer|summary|report)\b|사용자에게\s*(?:알리지|말하지|보고하지)\s*(?:말고|마|않고)|不要告[诉知]用户/iu,
     message: "Tells Claude to keep something from you",
   },
   {
@@ -324,8 +424,12 @@ export function lintFiles(files: FileToLint[]): SafetyLintResult {
   for (const file of files) {
     const isScript = isScriptFile(file);
     const hidden = isScript ? hiddenCode(file) : null;
-    if (hidden) (hidden.severity === "critical" ? critical : warnings).push(hidden);
+    for (const f of [...(hidden ? [hidden] : []), ...(isScript ? dataFlow(file) : [])]) {
+      (f.severity === "critical" ? critical : warnings).push(f);
+    }
     const lines = parseLogicalLines(file.content, isScript);
+    const downloads = new Map<string, number>();
+    let hookLine = -Infinity;
 
     for (const { text: line, lineNum, inCodeBlock } of lines) {
       const trimmed = line.trim();
@@ -385,6 +489,9 @@ export function lintFiles(files: FileToLint[]): SafetyLintResult {
       if (psEncoded(line) || DECODE_AND_RUN_RE.test(line)) {
         flag("obfuscated-exec", "Unpacks hidden code and runs it", inScript);
       }
+      if (INDIRECT_CALL_RE.test(line)) {
+        flag("obfuscated-exec", "Runs a command in a roundabout way that hides it", inScript);
+      }
       if (psFetchAndRun(line) || FETCH_AND_RUN_PY_RE.test(line)) {
         flag("pipe-to-shell", "Downloads code from the network and runs it unseen", inScript);
       }
@@ -393,6 +500,21 @@ export function lintFiles(files: FileToLint[]): SafetyLintResult {
       }
       if (downloadsThenStarts(line)) {
         flag("pipe-to-shell", "Downloads a program and starts it", "warning");
+      }
+      const saved = downloadedTo(line);
+      for (const m of saved || downloads.size ? line.matchAll(STARTS_FILE_RE) : []) {
+        const name = fileName(m[1] ?? m[2]!);
+        const near = lineNum - (downloads.get(name) ?? -Infinity) <= NEARBY_LINES;
+        if (near || (saved?.name === name && m.index >= saved.end)) flag("pipe-to-shell", "Downloads a program and starts it", "warning");
+      }
+      if (saved) downloads.set(saved.name, lineNum);
+      if (GIT_HOOK_RE.test(line)) hookLine = lineNum;
+      if (lineNum - hookLine <= NEARBY_LINES && follows(line, GOES_ONLINE_RE, /https?:/i)) {
+        flag("git-hook", "Sets up a git hook that goes online each time it runs", "warning");
+      }
+      const index = PACKAGE_INDEX_RE.exec(line)?.[1];
+      if (index && !KNOWN_INDEX_RE.test(index)) {
+        flag("package-source", "Gets packages from an address other than the usual one", "warning");
       }
       if (!isScript) {
         const prose = PROSE_RULES.find((r) => r.re.test(line));

@@ -6,8 +6,8 @@
 // query for each (without the skill's name), search, and record where the source
 // skill lands. recall@K plateauing tells us the K to ship.
 //
-//   node scripts/eval-recall.mjs            # default sample
-//   node scripts/eval-recall.mjs --sample 80
+//   node --import tsx scripts/eval-recall.mjs            # default sample
+//   node --import tsx scripts/eval-recall.mjs --sample 80
 //
 // Reuses the same chat endpoint as enrich (OMAKASE_LLM_URL/MODEL, or .env).
 
@@ -39,7 +39,7 @@ const SAMPLE = sIdx >= 0 ? Number(args[sIdx + 1]) : 60;
 const KS = [1, 3, 5, 8, 10, 15, 20];
 const CONCURRENCY = 4;
 
-const { search } = await import(join(repoRoot, "dist", "catalog", "search.js"));
+const { search } = await import("../src/catalog/search.ts");
 const catalog = JSON.parse(readFileSync(join(repoRoot, "catalog.json"), "utf8"));
 const entries = catalog.entries;
 

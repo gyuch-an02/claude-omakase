@@ -127,7 +127,7 @@ async function main(): Promise<void> {
       name: "update_skill",
       description: updateSkill.updateSkillDescription,
       inputSchema: updateSkill.updateSkillInput,
-      handle: (args) => updateSkill.handle(updateSkill.updateSkillInput.parse(args)),
+      handle: (args) => updateSkill.handle(updateSkill.updateSkillInput.parse(args), { ask: true }),
     },
     {
       name: "doctor_skills",
@@ -165,13 +165,22 @@ async function main(): Promise<void> {
     },
   ];
 
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: tools.map((t) => ({
-      name: t.name,
-      description: t.description,
-      inputSchema: zodToJsonSchema(t.inputSchema),
-    })),
-  }));
+  // Build the search index once, ahead of the first find_skill. It blocks for about a second,
+  // so only after the client has its tool list and the requests that follow it are answered.
+  let warmed = false;
+  server.setRequestHandler(ListToolsRequestSchema, async () => {
+    if (!warmed) {
+      warmed = true;
+      setTimeout(() => void findSkill.warmSearchIndex(), 200).unref();
+    }
+    return {
+      tools: tools.map((t) => ({
+        name: t.name,
+        description: t.description,
+        inputSchema: zodToJsonSchema(t.inputSchema),
+      })),
+    };
+  });
 
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const tool = tools.find((t) => t.name === req.params.name);
@@ -185,7 +194,7 @@ async function main(): Promise<void> {
       traceToolCall(tool.name, args, { result }, Math.round(performance.now() - started));
       return {
         content: [
-          { type: "text" as const, text: JSON.stringify(result, null, 2) },
+          { type: "text" as const, text: JSON.stringify(result) },
         ],
       };
     } catch (e) {
@@ -289,9 +298,6 @@ async function main(): Promise<void> {
 
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  // Build the search index now (once per catalog) instead of on the first
-  // find_skill call. Fire-and-forget: a missing catalog must not stop the server.
-  void findSkill.warmSearchIndex();
 }
 
 // Minimal Zod → JSON Schema. MCP clients only use a few field types.

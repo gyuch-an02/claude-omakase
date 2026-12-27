@@ -9,9 +9,38 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.12.0] — 2026-12-27
+
+### Added
+- **Omakase speaks up for ordinary work.** Ask Claude to review a contract, draw a chart, find papers or write a job posting, in English or Korean, and it does the work first, then may offer one skill made for it. Only trusted skills qualify: role picks, human-verified ones and Anthropic's own. Still one offer per session at most, and nothing is installed without your yes. [What it offers, and how often it is wrong](docs/hooks.md#limits).
+- It follows longer messages too: "A supplier sent us an NDA. Can you go through it?" or "거래처가 계약서를 보냈어요. 이거 검토해주세요".
+- A labelled set of 413 prompts (`evals/offers/`) and a test that guards what the hook offers.
+
+### Changed
+- **Popular but unchecked skills are no longer offered unasked.** That older rule made most of the wrong offers. `find_skill` still finds them. `OMAKASE_SUGGEST_MIN_INSTALLS` and `OMAKASE_SUGGEST_MIN_STARS` are gone with it.
+- Reading a file or using a skill no longer waits for Omakase's usage record. It is now written in the background. If you registered the hooks by hand, run the installer again and paste the new block.
+- **Updates show what changes before they happen.** Claude tells you which files an update adds, changes or removes, names new scripts and new warnings, and replaces nothing until you say yes.
+- **An offer now says more before you decide:** who made the skill, how many people installed it (or its repository's stars), what it needs, and the address its files come from.
+- **You can take back a "Never".** Ask Claude to allow the skill again, or just ask for it to be installed.
+- After installing a community skill, Claude is told to read all of its files before the first use and to say so if something does not match the description.
+- The READMEs say how to open a terminal and get Node.js.
+- **Omakase starts faster and downloads less.** The npm package now holds everything it needs in one readable bundle, so `npx` no longer fetches 95 other packages. The licences of the bundled code are in `dist/THIRD-PARTY-LICENSES.txt`.
+- Checking for a new catalog downloads nothing when the catalog has not changed.
+- **Every install comes from one commit.** Omakase looks up the commit first, downloads and scans exactly those files, and notes the commit in the install receipt. If the lookup fails, it installs from the branch as before. Older receipts keep working.
+- **The safety scan finds more.** It now refuses scripts that run a command in a roundabout way (`sys.modules['os'].system(…)`), run code they just downloaded, or send all your login keys online. It warns about downloading a program and starting it, unusual package addresses, git hooks that go online, a login key sent inside a web request, and more ways of telling Claude to hide something from you. On 24 tampered skills from a [public benchmark](https://github.com/LucaTamSapienza/skill-scanner-bench) it flags 22 (8 refused, 14 warned), up from 5. The rules were written with those 24 at hand: on five other samples from the same project, simulated attacks that were kept harmless, it still flags none.
+
 ### Fixed
+- Hooks installed by hand now know the role picks, so they offer as much as the plugin does. Run the installer again to get this.
+- "Not now" and "never" now also work for a skill Claude finds after you say you keep doing something by hand.
+- **Searching without internet is fast again.** Each search read the whole catalog anew and took about a second.
+- The first reply of a new session no longer waits for the search index.
+- Installing the Claude Code plugin no longer downloads 140 MB of packages it never used.
+- Seven security alerts in the packages of the developer-only web page (`web/`).
+- Omakase no longer offers a skill you already have through a plugin or under its plain name; search results mark it as installed.
 - **The catalog no longer lists attack samples.** GitHub search had brought in files from malware research data sets, and some ranked first for ordinary requests. Those repos are blocked, a search hit now needs 5 stars, and a skill whose repository moved to another owner is dropped. This reaches everyone through the daily catalog, without an update.
-- The plugin no longer contains a file over 5 MiB, which the plugin directory refuses. The bundled catalog is now `catalog.json.gz`; the npm package is unchanged.
+- The plugin no longer contains a file over 5 MiB, which the plugin directory refuses. The bundled catalog is now `catalog.json.gz`; the npm package still ships a plain `catalog.json`.
+- Short Korean requests such as "계약서 검토해줘" are no longer skipped for their length.
+- The prompt hook no longer offers a skill when you have one with the same name from another publisher.
 
 ## [0.11.0] — 2026-12-26
 

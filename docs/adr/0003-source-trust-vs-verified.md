@@ -20,6 +20,12 @@ fields back together: provenance and audit are different guarantees.
 The `skills-sh` adapter sets `source_trust: "official"` when skills.sh marks a
 publisher official. That is the upstream's claim, relayed — weaker than the
 original meaning (a first-party repo we chose to scrape). It keeps its +10 search
-tiebreak, but it buys nothing in the proactive suggest gate: an unverified entry
-must clear the installs **and** stars floors regardless (`isProactiveQuality` in
-`hooks/retrieval.mjs`).
+tiebreak, but it buys nothing in the proactive suggest gate.
+
+## Addendum (2026-12): what the prompt hook may offer
+
+The hook offers only what `trustedEntries` (`hooks/_shared.mjs`) returns: human-verified skills, and
+those whose source we chose ourselves, meaning a role pick in `profiles/` or an entry the `anthropic-repos` adapter read from `anthropics/skills` or
+`anthropics/knowledge-work-plugins`. It keys on the adapter and the origin, never on `source_trust`,
+so a relayed badge still buys nothing, and neither do installs or stars. The older rule let popular
+skills in by installs and stars; it made most of the wrong offers and is gone. The note to Claude says such a skill is not human-verified.

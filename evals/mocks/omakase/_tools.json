@@ -40,13 +40,6 @@
           "force": {
             "type": "boolean",
             "description": "Replace an existing ~/.claude/skills/<id>/ directory. Only set this after explicit user approval."
-          },
-          "inputs": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Values for the entry's `requires_user_params`. Keys must match each param's `key`."
           }
         },
         "required": [

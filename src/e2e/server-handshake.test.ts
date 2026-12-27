@@ -113,6 +113,29 @@ async function collectUntil(
   }
 }
 
+test("the search index is built after the tool list is sent, so it never delays the first reply", async (t) => {
+  const cache = mkdtempSync(join(tmpdir(), "omk-warm-"));
+  const child = spawn(process.execPath, [SERVER], {
+    stdio: ["pipe", "pipe", "ignore"],
+    env: { ...process.env, XDG_CACHE_HOME: cache, CLAUDE_OMAKASE_CATALOG_URL: "off" },
+  });
+  t.after(async () => {
+    child.kill("SIGKILL");
+    await new Promise((r) => (child.exitCode === null && child.signalCode === null ? child.once("exit", r) : r(null)));
+    rmSync(cache, { recursive: true, force: true });
+  });
+  const chunks: string[] = [];
+  child.stdout.on("data", (d) => chunks.push(d.toString("utf8")));
+  const send = (obj: unknown) => child.stdin.write(JSON.stringify(obj) + "\n");
+  const loaded = join(cache, "claude-omakase", "catalog.json"); // loading the catalog writes it
+  send({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "probe", version: "1" } } });
+  await collectUntil(chunks, (msgs) => msgs.some((m) => m.id === 1), 8000);
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.ok(!existsSync(loaded), "not started by itself: it would block the replies");
+  send({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
+  await collectUntil(chunks, (msgs) => msgs.some((m) => m.id === 2) && existsSync(loaded), 8000);
+});
+
 test("a user who turned suggestions off: a new session's instructions say so", async (t) => {
   const config = mkdtempSync(join(tmpdir(), "omk-quiet-"));
   t.after(() => rmSync(config, { recursive: true, force: true }));

@@ -15,18 +15,25 @@ export function loadCatalogEntries(): Array<{
 }>;
 export function loadHookCatalogIndex(): {
   starterPack: Array<{ id: string; name: string; tags?: string[] }>;
-  proactive: Array<{
+  trusted: Array<{
     id: string;
     name: string;
     description: string;
-    tags?: string[];
-    category?: string;
     search_terms?: string[];
+    titles?: string[];
     verified?: boolean;
     installs?: number;
-    stars?: number;
   }>;
 };
+export function trustedEntries<T extends { id: string }>(entries: T[]): Array<{
+  id: string;
+  name: string;
+  description: string;
+  search_terms?: string[];
+  titles?: string[];
+  verified?: boolean;
+  installs?: number;
+}>;
 export function loadJson<T>(file: string, fallback: T): T;
 export function loadMap(file: string): Record<string, unknown>;
 export function writeStateAtomic(file: string, state: unknown): boolean;
@@ -45,6 +52,7 @@ export function isInstalled(
   entry: { id: string; name?: string },
   names: Set<string>
 ): boolean;
+export function hasTwin(entry: { id: string; name?: string }, names: Set<string>): boolean;
 export type NudgeKind = "suggest" | "repetition" | "onboarding" | "prune" | (string & {});
 export function nudgeGroup(kind: NudgeKind): string;
 export function nudgeLimits(): {
@@ -74,7 +82,6 @@ export function recordToolSkillUsage(
   now?: number
 ): boolean;
 export function removeSkillUsageState(skillId: string): void;
-export function hasRecentRepetition(now?: number, windowMs?: number): boolean;
 export function installedReceiptsDir(): string;
 export interface PrunableSkill {
   id: string;

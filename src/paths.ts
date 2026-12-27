@@ -1,16 +1,8 @@
 // Claude Code skills always live at ~/.claude/skills/ on all platforms.
 
-import { homedir, platform } from "node:os";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-
-export type Platform = "darwin" | "win32" | "linux";
-
-export function currentPlatform(): Platform {
-  const p = platform();
-  if (p === "darwin" || p === "win32" || p === "linux") return p;
-  throw new Error(`unsupported platform: ${p}`);
-}
 
 export function claudeConfigDir(): string {
   const custom = process.env["CLAUDE_CONFIG_DIR"]?.trim();
@@ -59,11 +51,6 @@ export function installedRecordsDir(): string {
 
 export function profilePath(): string {
   return join(omakaseConfigDir(), "profile.json");
-}
-
-export function observationsPath(): string {
-  // Patterns Claude detects via the omakase-chef SKILL.md. Rolling window.
-  return join(omakaseStateDir(), "observations.jsonl");
 }
 
 export function bundledCatalogPath(): string {

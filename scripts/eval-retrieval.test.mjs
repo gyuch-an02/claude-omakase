@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { evaluateRetrieval } from "./eval-retrieval.mjs";
+import { search } from "../src/catalog/search.ts";
 
 test("evaluateRetrieval: computes EN/KO Top-1/Top-3 recall and proactive silence", () => {
   const entries = [
@@ -24,7 +25,7 @@ test("evaluateRetrieval: computes EN/KO Top-1/Top-3 recall and proactive silence
     },
   ];
 
-  const res = evaluateRetrieval(entries, {
+  const res = evaluateRetrieval(entries, search, {
     searchCases: [
       { lang: "en", query: "create powerpoint slides", match: /pptx/ },
       { lang: "ko", query: "파워포인트 발표자료 만들어줘", match: /pptx/ },

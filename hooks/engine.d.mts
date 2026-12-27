@@ -8,7 +8,6 @@ export interface HookEventContext {
   now?: number;
   commit?: boolean;
   cooldownHours?: number;
-  relaxed?: boolean;
 }
 
 export interface HookDecision {
@@ -18,7 +17,6 @@ export interface HookDecision {
   skillId?: string;
   /** The branch the evaluation ended in (trace vocabulary, evals/judges/DESIGN.md §12). */
   reason?: string;
-  relaxed?: boolean;
 }
 
 export function evaluateSessionStart(ctx?: Partial<HookEventContext>): HookDecision;

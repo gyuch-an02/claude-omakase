@@ -132,6 +132,46 @@ test("offer_skill: an installed skill is not offered again", async (t) => {
   assert.equal(elicited, false);
 });
 
+test("a skill from a plugin or under its plain name counts as installed", async (t) => {
+  const named = (id: string, name: string): Entry => ({ ...entry(id, ["paper"]), name });
+  const env = await withState(t, [named("x-paper-plot", "paper-plot"), named("y-paper-notes", "paper-notes"), named("z-paper-cite", "paper-cite")]);
+  const config = process.env["CLAUDE_CONFIG_DIR"]!;
+  await mkdir(join(config, "plugins", "papers", "skills", "paper-plot"), { recursive: true });
+  await writeFile(
+    join(config, "plugins", "installed_plugins.json"),
+    JSON.stringify({ plugins: { "papers@x": [{ installPath: join(config, "plugins", "papers") }] } }),
+    "utf8"
+  );
+  await mkdir(join(env.skillsDir, "paper-notes"), { recursive: true });
+
+  for (const id of ["x-paper-plot", "y-paper-notes"]) assert.equal((await offer({ id }, fakeServer({}))).mode, "already-installed");
+  assert.equal((await offer({ id: "z-paper-cite" }, fakeServer({}))).mode, "ask");
+  const { matches, next_step } = await findSkill({ task_description: "paper", limit: 5 });
+  assert.equal(matches.length, 3);
+  assert.deepEqual(matches.filter((m) => m.endsWith(" [installed]")).map((m) => m.split("|")[0]).sort(), ["x-paper-plot", "y-paper-notes"]);
+  assert.match(next_step, /marked \[installed\]/);
+});
+
+test("offer_skill: a 'never' can be taken back, by name or by installing after all", async (t) => {
+  const named = (id: string, name: string): Entry => ({ ...entry(id, ["sql"]), name });
+  const env = await withState(t, [named("a-sql-tuning", "SQL Tuning"), named("b-sql-tuning-tips", "sql-tuning-tips")]);
+  const found = async () => (await findSkill({ task_description: "sql", limit: 5 })).matches.length;
+  await offer({ id: "a-sql-tuning", decision: "never" }, fakeServer({}));
+  assert.equal(await found(), 0);
+
+  const unknown = await offer({ id: "query thing", decision: "allow" }, fakeServer({}));
+  assert.deepEqual(unknown.mode === "not-blocked" && unknown.blocked, ["a-sql-tuning"]);
+  // The user names the near twin that the block hides as well.
+  const allowed = await offer({ id: "sql tuning tips", decision: "allow" }, fakeServer({}));
+  assert.deepEqual(allowed.mode === "allowed" && allowed.allowed, ["a-sql-tuning"]);
+  assert.equal(await found(), 2);
+  assert.equal(existsSync(join(env.skillsDir, "a-sql-tuning")), false, "allowing installs nothing");
+
+  await offer({ id: "a-sql-tuning", decision: "never" }, fakeServer({}));
+  assert.equal((await offer({ id: "a-sql-tuning", decision: "install" }, fakeServer({}))).mode, "installed");
+  assert.equal(blocklist.has("a-sql-tuning"), false);
+});
+
 test("offer_skill: already-declined short-circuits", async (t) => {
   await withState(t, [entry("pr-helper")]);
   blocklist.add("pr-helper");
@@ -143,7 +183,9 @@ test("offer_skill: picker message discloses trust status, source, and whole-fold
   const communityEntry: Entry = {
     ...entry("acme-pdf"),
     verified: false,
-    homepage: "https://github.com/acme/skills/tree/main/skills/pdf",
+    homepage: "https://marketplace.example/acme-pdf",
+    stars: 5200,
+    requirements: ["bin:python3", "env:ACME_KEY"],
     install: {
       skill_files: [
         {
@@ -169,6 +211,9 @@ test("offer_skill: picker message discloses trust status, source, and whole-fold
   assert.match(capturedMessage, /made by the community, not checked by a person/);
   assert.match(capturedMessage, /whole folder/);
   assert.match(capturedMessage, /https:\/\/github\.com\/acme\/skills/);
+  assert.match(capturedMessage, /From acme .*5,200 GitHub stars for its whole repository/);
+  assert.match(capturedMessage, /Needs python3, ACME_KEY\./);
+  assert.equal(capturedMessage.split("\n").length, 3, "the question and two lines");
 
   // Non-elicitation fallback also carries structured disclosure fields
   await rm(join(process.env["XDG_DATA_HOME"]!, "claude-omakase", "snoozed.json"));
@@ -176,7 +221,8 @@ test("offer_skill: picker message discloses trust status, source, and whole-fold
   assert.equal(askRes.mode, "ask");
   assert.equal(askRes.skill?.trust_label, "made by the community, not checked by a person");
   assert.match(askRes.skill?.install_scope ?? "", /whole folder/);
-  assert.equal(askRes.skill?.source_url, "https://github.com/acme/skills/tree/main/skills/pdf");
+  assert.equal(askRes.skill?.source_url, "https://github.com/acme/skills/tree/HEAD/skills/pdf");
+  assert.match(askRes.next_step, /acme.*5,200 GitHub stars.*python3, ACME_KEY/);
 });
 
 // --- helpers ---

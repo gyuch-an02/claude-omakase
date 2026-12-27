@@ -52,9 +52,9 @@ const RETAIN_MS = 365 * 24 * 60 * 60 * 1000;
 // entries are NOT retained (the catalog would grow without bound).
 const ROLLING_SAMPLE_ADAPTERS = ["github-skills"];
 
-// Build the TS first so we can import adapter logic from dist/.
-const { fetchAllDetailed } = await import(join(repoRoot, "dist", "adapters", "index.js"));
-const { INTENT_SEEDS } = await import(join(repoRoot, "dist", "adapters", "skillsmp.js"));
+// After .env above; run with --import tsx.
+const { fetchAllDetailed } = await import("../src/adapters/index.ts");
+const { INTENT_SEEDS } = await import("../src/adapters/skillsmp.ts");
 
 if (adapterNames.length > 0) {
   console.log(`Fetching from selected adapter(s): ${adapterNames.join(", ")} …`);

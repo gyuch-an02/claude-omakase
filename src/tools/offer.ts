@@ -1,25 +1,24 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { z } from "zod";
 import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { load as loadCatalog } from "../catalog/cache.js";
 import { handle as installSkill } from "./install-skill.js";
-import { willMirrorDirectory } from "../installer/code-skills.js";
+import { githubFolder, willMirrorDirectory } from "../installer/code-skills.js";
 import * as blocklist from "../blocklist.js";
 import * as profileLib from "../profile.js";
 import { isSnoozed, snooze } from "../snooze.js";
 import { clip, summary } from "../catalog/render.js";
-import { claudeCodeSkillsDir } from "../paths.js";
 import type { Entry } from "../types.js";
+import { installedSkillNames, isInstalled } from "../../hooks/_shared.mjs";
 
 export const offerSkillInput = z.object({
-  id: z.string().min(1).describe("Catalog entry id to offer (e.g. the best find_skill match)."),
+  id: z.string().min(1).describe('Catalog entry id to offer (e.g. the best find_skill match). With decision "allow", the skill\'s name works too.'),
   decision: z
-    .enum(["install", "not_now", "never"])
+    .enum(["install", "not_now", "never", "allow"])
     .optional()
     .describe(
       "The user's decision. Omit to let the MCP client show an interactive picker (preferred). " +
-        "Provide it after asking the user in text on clients without elicitation."
+        "Provide it after asking the user in text on clients without elicitation. " +
+        '"allow" takes back an earlier "never" when the user asks for that; it installs nothing.'
     ),
 });
 
@@ -36,27 +35,49 @@ Behavior:
   - "install" → installs the skill. "never" → adds it to a local block list so it
     is never recommended again (excluded from find_skill and recommend_skills).
     "not_now" → nothing is installed, and the skill is not offered again for a week.
-  - Already-blocked ids return mode "already-declined", installed ones "already-installed", without prompting.
+  - "install" after an earlier "never" takes the block back first; "allow" only takes it back.
+  - Already-blocked ids return mode "already-declined", installed ones (also through a plugin or under
+    their plain name) "already-installed", without prompting.
     So do skills passed on this week ("snoozed") and users who turned suggestions off ("quiet"), unless decision is set.`;
 
 export async function handle(args: z.infer<typeof offerSkillInput>, server: Server) {
   const catalog = await loadCatalog();
+  if (args.decision === "allow") {
+    const allowed = blocklist.remove(args.id, catalog.entries);
+    return allowed.length > 0
+      ? {
+          mode: "allowed" as const,
+          allowed,
+          next_step:
+            "This skill may be suggested again. Confirm in one sentence. Nothing was installed: if the user wants it now, call offer_skill with its id.",
+        }
+      : {
+          mode: "not-blocked" as const,
+          blocked: [...blocklist.load()],
+          next_step: "No blocked skill has that name. If one in `blocked` is the one they mean, call again with its id; otherwise tell the user it is not blocked.",
+        };
+  }
   const entry = catalog.entries.find((e) => e.id === args.id);
   if (!entry) throw new Error(`unknown catalog entry: ${args.id}`);
 
   if (blocklist.has(entry.id)) {
-    return {
-      mode: "already-declined" as const,
-      id: entry.id,
-      next_step: "The user previously chose never to see this skill. Don't offer it; move on.",
-    };
+    if (args.decision !== "install") {
+      return {
+        mode: "already-declined" as const,
+        id: entry.id,
+        next_step:
+          "The user previously chose never to see this skill. Don't offer it; move on. " +
+          "Only if they asked for it themselves, ask them in text and call offer_skill again with decision set.",
+      };
+    }
+    blocklist.remove(entry.id, catalog.entries);
   }
 
-  if (existsSync(join(claudeCodeSkillsDir(), entry.id, "SKILL.md"))) {
+  if (isInstalled(entry, installedSkillNames())) {
     return {
       mode: "already-installed" as const,
       id: entry.id,
-      next_step: "The user already has this skill. Don't offer it; use it for their task.",
+      next_step: "The user already has this skill, or one with the same name. Don't offer it; use theirs for the task.",
     };
   }
 
@@ -83,7 +104,8 @@ export async function handle(args: z.infer<typeof offerSkillInput>, server: Serv
         skill: info,
         next_step:
           `This client has no interactive picker. Tell the user about "${entry.name}" in one sentence with WHY, ` +
-          `disclosing trust (${info.trust_label}), install scope (${info.install_scope}), and source (${info.source_url ?? "unknown"}), ` +
+          `then in one or two short lines who made it (${info.made_by}, ${info.trust_label}), ${info.popularity ? `how much it is used (${info.popularity}), ` : ""}` +
+          `what it adds (${info.install_scope}), ${info.needs ? `what it needs (${info.needs}), ` : ""}and where it comes from (${info.source_url ?? "unknown"}), ` +
           `then ask: install, not now, or never recommend it again? Call offer_skill again with decision set.`,
       };
     }
@@ -95,7 +117,8 @@ export async function handle(args: z.infer<typeof offerSkillInput>, server: Serv
       result = await server.elicitInput({
         message:
           `Install "${name}"? ${summary(entry)}\n` +
-          `Source: ${info.trust_label}${info.source_url ? `, ${info.source_url}` : ""}. Adds: ${info.install_scope}.`,
+          `From ${info.made_by} (${info.trust_label})${info.popularity ? `, ${info.popularity}` : ""}${info.source_url ? `, ${info.source_url}` : ""}\n` +
+          `Adds ${info.install_scope}.${info.needs ? ` Needs ${info.needs}.` : ""}`,
         requestedSchema: {
           type: "object",
           properties: {
@@ -118,7 +141,7 @@ export async function handle(args: z.infer<typeof offerSkillInput>, server: Serv
         skill: info,
         next_step:
           `The interactive picker failed (${(err as Error).message}). TELL THE USER the picker didn't come up, ` +
-          `then describe "${entry.name}" in one sentence with WHY (disclosing ${info.trust_label}, ${info.install_scope}, ` +
+          `then describe "${entry.name}" in one sentence with WHY (disclosing ${info.made_by}, ${info.trust_label}, ${info.install_scope}, ` +
           `source ${info.source_url ?? "unknown"}) and ask: install, not now, or never recommend it again? ` +
           `Call offer_skill again with decision set.`,
       };
@@ -139,7 +162,7 @@ export async function handle(args: z.infer<typeof offerSkillInput>, server: Serv
   }
 
   if (decision === "install") {
-    const r = await installSkill({ id: entry.id, force: false, inputs: {} }, { via: "offer_skill" });
+    const r = await installSkill({ id: entry.id, force: false }, { via: "offer_skill" });
     return {
       mode: "installed" as const,
       id: entry.id,
@@ -173,6 +196,8 @@ export function trustLabel(entry: Entry): string {
       : "made by the community, not checked by a person";
 }
 
+const count = (n: number): string => n.toLocaleString("en-US");
+
 function describeApproval(entry: Entry) {
   const declaredCount = entry.install.skill_files?.length ?? 0;
   const installScope = willMirrorDirectory(entry)
@@ -180,8 +205,10 @@ function describeApproval(entry: Entry) {
     : declaredCount <= 1
       ? "one text file (SKILL.md)"
       : `${declaredCount} files`;
+  // Where the files really come from; the homepage is often a marketplace page.
+  const github = githubFolder(entry);
   const sourceUrl =
-    entry.homepage ?? entry.source.origin ?? entry.install.skill_files?.[0]?.source ?? null;
+    github?.url ?? entry.homepage ?? entry.source.origin ?? entry.install.skill_files?.[0]?.source ?? null;
 
   return {
     id: entry.id,
@@ -189,6 +216,16 @@ function describeApproval(entry: Entry) {
     description: entry.description,
     verified: entry.verified,
     trust_label: trustLabel(entry),
+    made_by: clip(github?.owner ?? entry.author.name, 60),
+    // Stars belong to the whole repository, so a count of installs goes first.
+    ...(entry.installs
+      ? { popularity: `${count(entry.installs)} installs` }
+      : entry.stars
+        ? { popularity: `${count(entry.stars)} GitHub stars for its whole repository` }
+        : {}),
+    ...(entry.requirements?.length
+      ? { needs: clip(entry.requirements.map((r) => r.replace(/^(?:bin|env):/, "")).join(", "), 120) }
+      : {}),
     install_scope: installScope,
     source_url: sourceUrl,
   };

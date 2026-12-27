@@ -212,8 +212,9 @@ Run:
 npm run typecheck
 npm run build
 npm test
-npm run build:catalog
 ```
+
+The one-adapter catalog build from step 5 is enough. A full `npm run build:catalog` takes about half an hour, and the daily CI job runs it for you.
 
 Before opening a PR, also inspect your diff:
 
@@ -256,7 +257,7 @@ Copyable checklist:
 - [ ] `npm run typecheck`
 - [ ] `npm run build`
 - [ ] `npm test`
-- [ ] `npm run build:catalog`
+- [ ] `npm run build:catalog -- --adapter <source>`
 
 ## Safety
 
@@ -283,7 +284,7 @@ Use this pacing for the cold-start exercise:
 - 10-12 min: run `npm run scaffold:adapter -- <source>` and register the adapter
 - 12-20 min: implement adapter and normalizer
 - 20-25 min: add fixture tests
-- 25-30 min: register adapter, refresh catalog, run checks
+- 25-30 min: build the catalog with your adapter alone, run checks
 
 If you miss 30 minutes, write down exactly where you got stuck. That friction is valuable: it should become either a docs patch or a code-side DX fix.
 

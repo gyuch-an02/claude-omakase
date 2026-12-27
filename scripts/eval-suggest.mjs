@@ -22,8 +22,8 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { pickSuggestion } from "../hooks/retrieval.mjs";
-import { installedSkillNames, isInstalled } from "../hooks/_shared.mjs";
+import { pickForWork } from "../hooks/retrieval.mjs";
+import { hasTwin, installedSkillNames, trustedEntries } from "../hooks/_shared.mjs";
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -38,6 +38,7 @@ const budget = !args.includes("--no-budget");
 const installed = args.includes("--ignore-installed") ? new Set() : installedSkillNames();
 
 const entries = JSON.parse(readFileSync(catalogPath, "utf8")).entries;
+const trusted = trustedEntries(entries);
 const prompts = readFileSync(historyPath, "utf8")
   .split("\n")
   .filter(Boolean)
@@ -97,10 +98,10 @@ function replay({ perSession = 3, suggestPerSession = 1, perDay = Infinity, budg
       if ((suggested.get(session) ?? 0) >= suggestPerSession) continue;
       if (!underDayCap(ts)) continue;
     }
-    const hit = pickSuggestion(entries, p.display, {
-      skip: (e) => isInstalled(e, installed) || (budgeted && ts - (seen.get(e.id) ?? -Infinity) < 30 * DAY),
-    });
-    if (!hit) continue;
+    const work = pickForWork(trusted, p.display);
+    const hit = work[0];
+    if (!hit || work.some((w) => w.size === hit.size && hasTwin(w.entry, installed))) continue;
+    if (budgeted && ts - (seen.get(hit.entry.id) ?? -Infinity) < 30 * DAY) continue;
     fired.push({
       session,
       ts,

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { copyFileSync, existsSync, mkdirSync, readFileSync, utimesSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { claudeConfigDir, omakaseCacheDir } from "../paths.js";
@@ -64,6 +64,8 @@ function installHooks(): void {
   for (const h of HOOK_FILES) {
     copyFileSync(join(srcDir, h), join(targetDir, h));
   }
+  // The role picks: which skills the prompt hook may offer, with their Korean titles.
+  cpSync(fileURLToPath(new URL("../../profiles/", import.meta.url)), join(targetDir, "profiles"), { recursive: true });
   console.log(green(`Installed proactive hooks at ${targetDir}`));
 }
 
@@ -133,7 +135,8 @@ Skip it if you installed the omakase plugin, which already includes the hooks.
       { "hooks": [ { "type": "command", "command": ${command("omakase-session-start.mjs")} } ] }
     ],
     "PostToolUse": [
-      { "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit|Skill|Read", "hooks": [ { "type": "command", "command": ${command("omakase-repetition.mjs")} } ] }
+      { "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit", "hooks": [ { "type": "command", "command": ${command("omakase-repetition.mjs")} } ] },
+      { "matcher": "Skill|Read", "hooks": [ { "type": "command", "command": ${command("omakase-repetition.mjs")}, "async": true } ] }
     ],
     "UserPromptSubmit": [
       { "hooks": [ { "type": "command", "command": ${command("omakase-suggest.mjs")} } ] }
