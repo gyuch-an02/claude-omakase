@@ -31,7 +31,8 @@ const env = {
 // npm and the bins are .cmd files on Windows, which only a shell can start.
 const shell = process.platform === "win32";
 function run(command, args, options = {}) {
-  const q = (s) => (shell ? `"${s}"` : s);
+  // A quoted bare "npm" makes npm.cmd look for itself in the current folder, so quote only what has other characters.
+  const q = (s) => (shell && !/^[\w.-]+$/.test(s) ? `"${s}"` : s);
   const r = spawnSync(q(command), args.map(q), { cwd: tmp, env, shell, encoding: "utf8", timeout: 120_000, ...options });
   assert.equal(r.status, 0, `${command} ${args.join(" ")}\n${r.error ?? ""}\n${r.stdout}\n${r.stderr}`);
   return r.stdout;

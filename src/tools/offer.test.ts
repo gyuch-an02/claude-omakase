@@ -53,6 +53,7 @@ test("offer_skill: elicit 'never' blocklists and excludes from find_skill", asyn
 
   const after = await findSkill({ task_description: "pullrequest review", limit: 5 });
   assert.equal(after.matches.some((m) => m.startsWith("pr-helper|")), false, "excluded after 'never'");
+  assert.match(after.next_step, /said never: .*\(pr-helper\)/, "named, so the user can ask for it back");
 });
 
 test("offer_skill: 'never' also covers near twins, not unrelated names", async (t) => {

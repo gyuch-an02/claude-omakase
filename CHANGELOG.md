@@ -21,7 +21,7 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Reading a file or using a skill no longer waits for Omakase's usage record. It is now written in the background. If you registered the hooks by hand, run the installer again and paste the new block.
 - **Updates show what changes before they happen.** Claude tells you which files an update adds, changes or removes, names new scripts and new warnings, and replaces nothing until you say yes.
 - **An offer now says more before you decide:** who made the skill, how many people installed it (or its repository's stars), what it needs, and the address its files come from.
-- **You can take back a "Never".** Ask Claude to allow the skill again, or just ask for it to be installed.
+- **You can take back a "Never".** Ask Claude to allow the skill again, or just ask for it to be installed. Searches tell Claude which skills you blocked, so it brings back the one you mean.
 - After installing a community skill, Claude is told to read all of its files before the first use and to say so if something does not match the description.
 - The READMEs say how to open a terminal and get Node.js.
 - **Omakase starts faster and downloads less.** The npm package now holds everything it needs in one readable bundle, so `npx` no longer fetches 95 other packages. The licences of the bundled code are in `dist/THIRD-PARTY-LICENSES.txt`.

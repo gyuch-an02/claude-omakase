@@ -2,7 +2,7 @@ import { z } from "zod";
 import { load } from "../catalog/cache.js";
 import { alternativesUsed, isUnsureMatch, cleanAltQueries, searchMany, type SearchResult } from "../catalog/search.js";
 import { getNgramIndex } from "../catalog/ngram.js";
-import { compactLine } from "../catalog/render.js";
+import { clip, compactLine } from "../catalog/render.js";
 import * as blocklist from "../blocklist.js";
 import * as profileLib from "../profile.js";
 import { traceFindSkill } from "../core/trace.js";
@@ -76,6 +76,9 @@ export const UNSURE_NOTE =
   `These are weak matches: most requests that score this low have no fitting skill. Unless one description plainly does what the user asked, say nothing about skills and just help. `;
 export const INSTALLED_NOTE =
   `The user already has the skills marked [installed]: if one of those fits, use it for their task and offer nothing. `;
+// Blocked skills are left out of the results, so "give me that one back" would otherwise end in a different skill.
+export const blockedNote = (names: string[]) =>
+  `Left out because the user said never: ${names.join(", ")}. Only if they now ask for one of these back, call offer_skill with its id and decision "allow" (or "install" if they said to install it). `;
 export const NEXT_STEP_NONE =
   `No catalog match. If this task recurs for the user, offer once to draft a new skill via propose_new_skill. Otherwise move on.`;
 
@@ -112,6 +115,8 @@ export async function handle(args: z.infer<typeof findSkillInput>) {
   traceFindSkill(args.task_description, results, Math.round(performance.now() - started), alts, altUsed);
   logQueryEvent({ type: "find_skill", query: args.task_description, ...(alts.length > 0 ? { alt_queries: alts, alt_used: altUsed } : {}), limit: args.limit, results });
   const quiet = (await profileLib.load()).quiet === true;
+  const blockedIds = blocklist.load();
+  const blocked = blockedIds.size > 0 ? (await load()).entries.filter((e) => blockedIds.has(e.id)).map((e) => `"${clip(e.name, 60)}" (${e.id})`).slice(-10) : [];
   // Also skills that came with a plugin or under their plain name, like recommend_skills and the hooks do.
   const names = installedSkillNames();
   const installed = results.map((r) => isInstalled(r.entry, names));
@@ -119,6 +124,6 @@ export async function handle(args: z.infer<typeof findSkillInput>) {
     matches: results.map((r, i) => compactLine(r.entry) + (installed[i] ? " [installed]" : "")),
     total_in_catalog: total,
     catalog_generated_at: generatedAt,
-    next_step: (quiet ? QUIET_NOTE : "") + (results.length === 0 ? NEXT_STEP_NONE : (unsure ? UNSURE_NOTE : "") + (installed.includes(true) ? INSTALLED_NOTE : "") + NEXT_STEP_FOUND),
+    next_step: (quiet ? QUIET_NOTE : "") + (blocked.length > 0 ? blockedNote(blocked) : "") + (results.length === 0 ? NEXT_STEP_NONE : (unsure ? UNSURE_NOTE : "") + (installed.includes(true) ? INSTALLED_NOTE : "") + NEXT_STEP_FOUND),
   };
 }

@@ -273,8 +273,9 @@ export function evaluatePromptSubmit(ctx = {}) {
   const additionalContext =
     `[omakase suggest] The user's request looks related to: ${why}. ` +
     `An established skill (${proof}) matches and is NOT installed: "${cleanText(e.name)}" (id: ${cleanText(e.id)}) — ${description} ` +
-    `Do the request first, with what you have. Then, if the skill genuinely fits, say in ONE sentence what it would ` +
-    `add and call omakase.offer_skill with its id; install only after a yes. If it does not actually fit, say nothing. ` +
+    `Do the request first, with what you have. Then end the turn with the offer: ONE sentence on what the skill would ` +
+    `add next time, and a call to omakase.offer_skill with its id; install only after a yes. Having done the work well ` +
+    `yourself is no reason to skip it. If the skill is for a different job than this one, say nothing about it. ` +
     `Do not show a list; this is a single optional suggestion and the only one this session.`;
 
   return {
